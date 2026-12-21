@@ -27,17 +27,27 @@
         <h1 id="headline">The best campaign clips, reposted from the creator's accounts.</h1>
         <p class="muted">
           Learns from what the accounts already reposted, ranks every approved clip against it,
-          schedules the winners and tracks confirmed reposts.
+          schedules the winners and tracks confirmed reposts. The original stays on the clipper’s account. No copies are uploaded.
         </p>
       </section>
       <div id="notice" class="banner" hidden></div>
 
       <section class="card" id="cloud-panel" hidden>
-        <h2>Automatic native reposts · experimental</h2>
+        <h2>Cloud reposts · experimental</h2>
         <p>One creator per workspace. Connect opens a private Browserbase session.
-        Sign in on the platform, return here, then enable automatic reposts.
+        Sign in on the platform, return here, then choose a mode for each account.
         Browserbase retains the signed-in session. Only use with permission.
         Enabling starts autopilot for this campaign. Only newly submitted clips qualify.</p>
+        <style>
+        #cloud-panel .platform-box,.mode-info{padding:18px;border:1px solid #8885;border-radius:14px;overflow-wrap:anywhere}
+        #cloud-panel button{margin:6px 6px 6px 0}
+        .clip-review{margin:14px 0;padding:14px 0;border-top:1px solid #8885}
+        .mode-info{border-left:3px solid #ef7736;margin:12px 0}
+        </style>
+        <div class="grid g2">
+          <div class="mode-info"><strong>Fully automatic</strong><p>Eligible campaign-approved clips go straight to the native Repost button at their scheduled time.</p></div>
+          <div class="mode-info"><strong>Approval required</strong><p>Review the original and approve each repost here. Overdue clips can run on the next check.</p></div>
+        </div>
         <div id="cloud-sites" class="grid g2"></div>
         <p role="status" id="cloud-message"></p>
         <p class="muted">Paused? Check the original before reconnecting. Unconfirmed actions
@@ -166,7 +176,7 @@
           <label class="check"
             ><input type="checkbox" name="autopilot" />
             <span
-              >Autopilot: pick clips above the threshold and send prompts without asking</span
+              >Autopilot selects eligible clips. Cloud reposts follow each account’s mode.</span
             ></label
           >
           <button class="primary" type="submit">Save rules</button>
@@ -279,7 +289,7 @@
           var stats = [
             ["Approved clips", fmt(approved.length), "submitted and approved"],
             ["Ready to pick", fmt(ready.length), "passed every rule"],
-            ["Repost now", fmt(due.length), "waiting on the team"],
+            ["Due clips", fmt(due.length), "scheduled time reached"],
             [
               "Reposts learned",
               fmt(S.history.learned_from.reposts),

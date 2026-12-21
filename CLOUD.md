@@ -24,8 +24,8 @@ Browser controls may change or be unavailable. A live test is still required.
    The host and browser provider may charge for use. No provider is provisioned by this repo.
 4. Verify /healthz, log in, review campaign rules, caps, threshold and consent.
    Connect each platform under Automatic native reposts. Allow the popup. Sign in directly
-   on the official platform inside the hosted browser. Return to the app and confirm
-   automatic reposting within nine minutes. The separate OAuth connection is for analytics.
+   on the official platform inside the hosted browser. Return to the app and choose
+   Fully automatic or Require approval within nine minutes. The separate OAuth connection is for analytics.
 5. Submit a new approved test clip with consent, a direct original post URL and enough
    score to qualify. Check the scheduled time and verify the original on the selected
    account. This test can cause a real public repost. Only run it when explicitly authorized.
@@ -40,3 +40,11 @@ the affected account. Check the original before marking a review item as done or
 A disconnect waits for an in-flight action, then stops the session and requests context deletion.
 If deletion fails, retry and check the provider dashboard. Revoke the session at the platform
 if necessary. No fallback uploads are supported.
+
+## Repost approval
+
+Choose separately for TikTok and Instagram in Cloud reposts. Existing active sessions
+keep automatic mode. Switching to approval clears previous decisions. Review the
+original and select Approve repost. Revoke before dispatch to put it back on hold.
+Switching to automatic releases eligible waiting picks. Both modes require campaign
+approval, consent and eligibility. This switch applies to the hosted worker only.

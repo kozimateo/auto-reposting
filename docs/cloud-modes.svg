@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="510" viewBox="0 0 1120 510">
+<rect width="1120" height="510" fill="#121619" rx="24"/>
+<g font-family="Arial,sans-serif" fill="#faf8ef">
+<g fill="#ff9867" font-size="18" letter-spacing="3"><text x="48" y="58">AUTO REPOSTING   /   CLOUD MODES</text></g>
+<text x="48" y="124" font-size="48" font-weight="700">Repost the original. Keep the credit.</text>
+<text x="48" y="172" font-size="24" fill="#c0c6c7">Campaign approval + clipper consent → rank eligible clips → schedule</text>
+<g transform="translate(48,212)"><rect width="500" height="172" rx="16" fill="#21282c"/><circle cx="32" cy="40" r="7" fill="#86dec1"/><text x="53" y="50" font-size="30" font-weight="bold">Fully automatic</text><g font-size="23" fill="#ced4d6"><text x="26" y="99">At the scheduled time, the worker</text><text x="26" y="132">tries Repost without another tap.</text></g></g><g transform="translate(572,212)"><rect width="500" height="172" rx="16" fill="#21282c"/><circle cx="32" cy="40" r="7" fill="#ff9867"/><text x="53" y="50" font-size="30" font-weight="bold">Approval required</text><g font-size="23" fill="#ced4d6"><text x="26" y="99">Review the original clip.</text><text x="26" y="132">Approve it to allow the repost.</text></g></g>
+<text x="48" y="437" font-size="24">TikTok or Instagram  ·  Selected account only  ·  No new uploads</text>
+<text x="48" y="477" font-size="19" fill="#acb5bb">Experimental browser automation. Live compatibility is unverified.</text></g></svg>

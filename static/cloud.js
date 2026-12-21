@@ -3,7 +3,7 @@
   const sites = document.getElementById("cloud-sites");
   const message = document.getElementById("cloud-message");
   let busy = false;
-  async function change(site, action, account) {
+  async function change(site, action, account, extra = {}) {
     if (busy) return;
     busy = true;
     const tab = action === "connect" ? window.open("about:blank", "_blank") : null;
@@ -13,7 +13,7 @@
       if (!tab && action === "connect") throw Error("Allow the sign-in popup first.");
       const res = await fetch("/api/cloud/" + site + "/" + action, {
         method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({account})
+        body: JSON.stringify({account,...extra})
       });
       const result = await res.json();
       if (!res.ok) throw Error(result.detail || "Sign in again.");
@@ -33,6 +33,7 @@
       if (!response.ok) return;
       const data = await response.json();
       panel.hidden = false;
+      document.getElementById("due-card").hidden = true;
       if (busy || sites.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
       sites.replaceChildren();
       for (const [site, info] of Object.entries(data)) {
@@ -43,17 +44,54 @@
         const input = document.createElement("input");
         input.placeholder = "@creator";
         input.setAttribute("aria-label", site + " account handle");
-        function button(label, action) {
+        box.className = "platform-box";
+        function button(label, action, extra = {}, parent = box) {
           const btn = document.createElement("button");
           btn.textContent = label;
-          btn.onclick = () => change(site, action, input.value);
-          box.append(btn);
+          btn.onclick = () => change(site, action, input.value, {handle:info.handle,...extra});
+          parent.append(btn);
         }
         if (info.state === "off") {
           box.append(input);
           button("Connect", "connect");
         } else {
-          if (info.state === "login") button("Verify and enable automatic reposts", "enable");
+          if (["login","active"].includes(info.state)) {
+            const active = info.state === "active";
+            const note = document.createElement("p");
+            note.textContent = active ? (info.running ? "Current mode · " : "Autopilot paused · ") +
+              (info.mode === "auto" ? "Fully automatic" : "Approval required") : "Verify your login and choose a mode";
+            box.append(note);
+            for (const [mode,label] of [["approval","Require approval"],["auto","Fully automatic"]]) {
+              if (active && mode === info.mode) continue;
+              const btn = document.createElement("button");
+              btn.textContent = active ? "Switch to " + (mode === "auto" ? "automatic" : "approval") : label;
+              btn.onclick = () => {
+                if (mode === "auto" && !confirm("Allow automatic reposts from @" + info.handle +
+                    "? Eligible queued clips can repost without another approval.")) return;
+                change(site,active ? "mode" : "enable","",{handle:info.handle,mode});
+              };
+              box.append(btn);
+            }
+            if (info.mode === "approval" && active && !info.pending.length) {
+              const empty = document.createElement("p");
+              empty.textContent = "No eligible clips waiting.";
+              box.append(empty);
+            }
+            for (const row of info.pending) {
+              const item = document.createElement("div");
+              item.className = "clip-review";
+              const link = document.createElement("a");
+              link.href = row.url;
+              link.target = "_blank";
+              link.rel = "noopener noreferrer";
+              link.textContent = "View original #" + row.id + " ↗";
+              const time = document.createElement("p");
+              time.textContent = (row.approved ? "Approved · " : "Waiting · ") + new Date(row.due * 1000).toLocaleString();
+              item.append(link,time);
+              button(row.approved ? "Revoke approval" : "Approve repost",row.approved ? "revoke" : "approve",row,item);
+              box.append(item);
+            }
+          }
           button("Disconnect", "disconnect");
         }
         sites.append(box);

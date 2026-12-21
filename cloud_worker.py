@@ -102,7 +102,7 @@ class Cloud:
         self.save(site, data)
         return {"live": link}
 
-    def enable(self, site):
+    def enable(self, site, mode):
         data = self.get(site)
         if data["state"] != "login" or data["expires"] < time.time():
             raise HTTPException(409, "Login expired. Disconnect and reconnect.")
@@ -119,6 +119,7 @@ class Cloud:
             site,
             {
                 "state": "active",
+                "mode": mode,
                 "context": data["context"],
                 "handle": data["handle"],
                 "after": floor,
@@ -147,6 +148,55 @@ class Cloud:
         self.db.execute("delete from cloud where site=?", (site,))
         return {"ok": True}
 
+    def pending(self, site, data):
+        if data.get("mode") != "approval" or data["state"] != "active":
+            return []
+        rows = []
+        for pick in self.engine.due_picks(include_future=True):
+            if pick["platform"] != site or pick["status"] != "scheduled":
+                continue
+            if pick["clip_id"] <= data["after"] or not native.eligible(self.engine, site, pick):
+                continue
+            try:
+                native.original(site, pick["post_url"])
+            except ValueError:
+                continue
+            rows.append(
+                {
+                    "id": pick["id"],
+                    "url": pick["post_url"],
+                    "due": pick["due_at"],
+                    "approved": self.allowed(data, pick),
+                }
+            )
+        return rows
+
+    @staticmethod
+    def allowed(data, pick):
+        if data.get("mode", "auto") == "auto":
+            return True
+        return data.get("approved", {}).get(str(pick["id"])) == pick["post_url"]
+
+    def decide(self, site, action, payload):
+        data = self.get(site)
+        if data["state"] != "active" or data["handle"] != payload.get("handle"):
+            raise HTTPException(409, "Refresh the account.")
+        if action == "mode":
+            data["mode"] = payload["mode"]
+            data["approved"] = {}
+        else:
+            rows = {str(row["id"]): row for row in self.pending(site, data)}
+            key = str(payload.get("id"))
+            if key not in rows or rows[key]["url"] != payload.get("url"):
+                raise HTTPException(409, "This clip changed. Refresh the queue.")
+            data["approved"] = {k: v["url"] for k, v in rows.items() if v["approved"]}
+            if action == "approve":
+                data["approved"][key] = rows[key]["url"]
+            else:
+                data["approved"].pop(key, None)
+        self.save(site, data)
+        return {"ok": True}
+
     def step(self, site):
         data = self.get(site)
         if data["state"] != "active" or time.time() < data["ready"]:
@@ -158,7 +208,7 @@ class Cloud:
                 continue
             if pick["clip_id"] <= data["after"]:
                 continue
-            if not native.eligible(self.engine, site, pick):
+            if not self.allowed(data, pick) or not native.eligible(self.engine, site, pick):
                 continue
             try:
                 native.original(site, pick["post_url"])
@@ -196,19 +246,30 @@ def install(app, engine):
         result = {}
         for site in native.PATHS:
             data = cloud.get(site)
-            result[site] = {"state": data["state"], "handle": data.get("handle", "")}
+            result[site] = {
+                "state": data["state"],
+                "handle": data.get("handle", ""),
+                "mode": data.get("mode", "auto" if data["state"] == "active" else "approval"),
+                "pending": cloud.pending(site, data),
+                "running": engine.db.settings()["autopilot"],
+            }
         return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/cloud/{site}/{action}")
     def change(site: str, action: str, payload: dict):
-        if site not in native.PATHS or action not in ("connect", "enable", "disconnect"):
+        actions = ("connect", "enable", "disconnect", "mode", "approve", "revoke")
+        if site not in native.PATHS or action not in actions:
             raise HTTPException(404)
+        if action in ("enable", "mode") and payload.get("mode") not in ("auto", "approval"):
+            raise HTTPException(400, "Choose a repost mode.")
         with cloud.lock:
             try:
                 if action == "connect":
                     result = cloud.connect(site, str(payload.get("account", "")))
                 elif action == "enable":
-                    result = cloud.enable(site)
+                    result = cloud.enable(site, payload["mode"])
+                elif action in ("approve", "revoke", "mode"):
+                    result = cloud.decide(site, action, payload)
                 else:
                     result = cloud.disconnect(site)
             except HTTPException:
