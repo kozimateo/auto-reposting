@@ -113,7 +113,7 @@ def test_one_tap_links(app):
             "caption": "Lacy #Lacy",
         }
     )
-    pick = run.ENGINE.pick_clip(cid, due_at=time.time() - 5)
+    pick = run.ENGINE.pick_clip(cid, due_at=time.time() - 5)[0]
     links = run.ENGINE.links(pick)
     path = lambda u: u.replace("https://reposts.example", "")  # noqa: E731
     assert client.get(path(links["done"]).replace("s=", "s=x")).status_code == 404
@@ -138,3 +138,52 @@ def test_import_history_endpoint(app):
         headers=admin(client),
     )
     assert r.status_code == 200 and r.json()["imported"] == 1
+
+
+MP4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 1024
+
+
+def test_widget_file_and_signed_media(app):
+    client, run = app
+    r = client.post(
+        "/api/submit",
+        data={
+            "clipper": "@f",
+            "post_url": "https://www.tiktok.com/@f/video/42",
+            "caption": "Lacy #Lacy",
+            "consent": "true",
+        },
+        files={"file": ("clip.mp4", MP4, "video/mp4")},
+    )
+    assert r.status_code == 200
+    path = run.DB.row("select file_path from clips where id = ?", (r.json()["id"],))["file_path"]
+    url = run.ENGINE.media_url(path).replace("https://reposts.example", "")
+    assert client.get(url).content == MP4
+    assert client.get(url.replace("s=", "s=x")).status_code == 404
+
+
+def test_approve_link(app):
+    client, run = app
+    run.DB.update_settings({"mode": "auto_post"})
+    try:
+        cid = run.ENGINE.ingest(
+            {
+                "clipper": "ap",
+                "post_url": "https://www.tiktok.com/@ap/video/3",
+                "approved": True,
+                "consent": True,
+            }
+        )
+        run.ENGINE.attach_file(cid, MP4)
+        picks = run.ENGINE.pick_clip(cid, approved=False)
+        link = run.ENGINE.links(picks[0])["approve"].replace("https://reposts.example", "")
+        assert "Approve and post" in client.get(link).text
+        assert (
+            run.DB.row("select status from picks where id = ?", (picks[0],))["status"] == "awaiting"
+        )
+        assert client.post(link.split("?")[0], data={"s": link.split("s=")[1]}).status_code == 200
+        assert {
+            r["status"] for r in run.DB.rows("select status from picks where clip_id = ?", (cid,))
+        } == {"scheduled"}
+    finally:
+        run.DB.update_settings({"mode": "one_tap"})

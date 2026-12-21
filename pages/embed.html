@@ -16,8 +16,8 @@
         <p class="eyebrow dot">Repost program</p>
         <h2>Get your clip reposted by {{creator}}</h2>
         <p class="muted">
-          The best approved clips are reposted from {{creator}}'s official TikTok and Instagram. A
-          repost shares your original post, so the views and the credit stay on your account.
+          The best approved clips go out on {{creator}}'s official TikTok and Instagram, with credit
+          to you. Add the original file so your clip can be posted as soon as it's picked.
         </p>
         <label
           >Your handle<input name="clipper" placeholder="@yourname" maxlength="60" required
@@ -32,11 +32,15 @@
             required
         /></label>
         <label>Caption you used<textarea name="caption" maxlength="2200"></textarea></label>
+        <label
+          >Original video file (MP4, no watermark, optional)
+          <input name="file" type="file" accept="video/mp4,video/quicktime,.mp4,.mov"
+        /></label>
         <label class="check"
           ><input type="checkbox" name="consent" value="true" required />
           <span
-            >I made this clip and I'm happy for {{creator}}'s accounts to repost it. Reposts don't
-            change my campaign payout.</span
+            >I made this clip and I'm happy for {{creator}}'s accounts to repost or post it with
+            credit to me. This doesn't change my campaign payout.</span
           ></label
         >
         <button class="primary wide" type="submit">Submit clip</button>

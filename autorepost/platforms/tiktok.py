@@ -1,20 +1,31 @@
-"""TikTok: OAuth and reading the creator's own videos (official API v2).
+"""TikTok: OAuth, reading the creator's own videos, and Direct Post publishing (official API v2).
 
-Scopes: ``user.info.basic`` and ``video.list``. TikTok has no API for the
-Repost button, so this module only reads; reposting is one tap by the
-account's team, prompted by the notifier.
+Scopes: ``user.info.basic`` and ``video.list`` for reading, plus ``video.publish``
+for the auto-post mode. Until TikTok audits the app, Direct Post is limited to
+private (SELF_ONLY) visibility; the publisher picks the most public level the
+account allows. TikTok has no API for the Repost button; the one-tap mode
+prompts the account team instead.
 """
 
+import math
 import os
 import secrets
 import time
 import urllib.parse
+from pathlib import Path
 
 from autorepost import http
 
 API = "https://open.tiktokapis.com/v2"
 AUTH_URL = "https://www.tiktok.com/v2/auth/authorize/"
-SCOPES = "user.info.basic,video.list"
+SCOPES = "user.info.basic,video.list,video.publish"
+CHUNK = 10_000_000
+PRIVACY_PREFERENCE = [
+    "PUBLIC_TO_EVERYONE",
+    "FOLLOWER_OF_CREATOR",
+    "MUTUAL_FOLLOW_FRIENDS",
+    "SELF_ONLY",
+]
 
 
 def _client() -> tuple[str, str]:
@@ -131,3 +142,66 @@ def user_info(token: str) -> dict:
         params={"fields": "open_id,display_name,avatar_url"},
         headers=_auth(token),
     )["data"].get("user", {})
+
+
+def creator_info(token: str) -> dict:
+    """Return the posting permissions of the connected account."""
+    return http.request(
+        "POST", f"{API}/post/publish/creator_info/query/", json_body={}, headers=_auth(token)
+    )["data"]
+
+
+def publish(token: str, video_path: str, caption: str) -> str:
+    """Upload a video file with Direct Post and return the publish_id."""
+    info = creator_info(token)
+    options = info.get("privacy_level_options", ["SELF_ONLY"])
+    privacy = next(p for p in PRIVACY_PREFERENCE + options if p in options)
+    size = Path(video_path).stat().st_size
+    chunk = size if size <= CHUNK else CHUNK
+    count = max(1, math.floor(size / chunk))
+    init = http.request(
+        "POST",
+        f"{API}/post/publish/video/init/",
+        headers=_auth(token),
+        json_body={
+            "post_info": {
+                "title": caption[:2200],
+                "privacy_level": privacy,
+                "disable_comment": bool(info.get("comment_disabled")),
+                "disable_duet": bool(info.get("duet_disabled")),
+                "disable_stitch": bool(info.get("stitch_disabled")),
+                "video_cover_timestamp_ms": 1000,
+            },
+            "source_info": {
+                "source": "FILE_UPLOAD",
+                "video_size": size,
+                "chunk_size": chunk,
+                "total_chunk_count": count,
+            },
+        },
+    )["data"]
+    with open(video_path, "rb") as fh:
+        for i in range(count):
+            start = i * chunk
+            end = size - 1 if i == count - 1 else start + chunk - 1
+            fh.seek(start)
+            http.request(
+                "PUT",
+                init["upload_url"],
+                data=fh.read(end - start + 1),
+                headers={
+                    "Content-Range": f"bytes {start}-{end}/{size}",
+                    "Content-Type": "video/mp4",
+                },
+            )
+    return init["publish_id"]
+
+
+def status(token: str, publish_id: str) -> dict:
+    """Return the processing status of a post (PROCESSING_UPLOAD, PUBLISH_COMPLETE, FAILED, ...)."""
+    return http.request(
+        "POST",
+        f"{API}/post/publish/status/fetch/",
+        json_body={"publish_id": publish_id},
+        headers=_auth(token),
+    )["data"]

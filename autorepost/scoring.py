@@ -11,6 +11,7 @@ not repeat something already reposted.
 """
 
 import math
+import re
 import statistics
 import time
 
@@ -45,7 +46,10 @@ def compliance(clip: dict, settings: dict) -> list[str]:
         problems.append("Not approved by the campaign yet")
     if not clip.get("consent"):
         problems.append("Clipper has not opted in to reposting")
-    if clip.get("platform") not in REPOSTABLE:
+    if settings.get("mode") == "auto_post":
+        if not clip.get("file_path"):
+            problems.append("Original file not uploaded yet (needed to post it automatically)")
+    elif clip.get("platform") not in REPOSTABLE:
         problems.append("Only TikTok and Instagram posts can be reposted")
     return problems
 
@@ -119,3 +123,9 @@ def is_duplicate(
             who = f"@{other['clipper']}'s clip" if other.get("clipper") else "a clip"
             return f"Same moment as {who} already reposted"
     return None
+
+
+def clean_hook(caption: str) -> str:
+    """First line of a caption without hashtags or mentions, used as the hook of a new post."""
+    first = (caption or "").strip().splitlines()[0] if (caption or "").strip() else ""
+    return re.sub(r"\s+", " ", re.sub(r"[#@]\w+", "", first)).strip()
