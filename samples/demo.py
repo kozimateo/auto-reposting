@@ -121,11 +121,8 @@ def main() -> None:
             }
         )
     engine.retrain()
-    mode = os.environ.get("DEMO_MODE", "auto_post")
-    engine.db.update_settings({"mode": mode, "require_approval": mode == "auto_post"})
-    fake_mp4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 4096  # placeholder bytes, not a real video
     for handle, platform, caption, views, likes, hours, approved, consent in CLIPS:
-        cid = engine.ingest(
+        engine.ingest(
             {
                 "clipper": handle,
                 "platform": platform,
@@ -140,11 +137,9 @@ def main() -> None:
                 "consent": consent,
             }
         )
-        if handle != "demo_newclipper":
-            engine.attach_file(cid, fake_mp4)
     engine.score_all()
     best = engine.db.row("select id from clips where state = 'scored' order by score desc")
-    pick = engine.pick_clip(best["id"], due_at=time.time() - 60, approved=mode != "auto_post")[0]
+    pick = engine.pick_clip(best["id"], due_at=time.time() - 60)
     second = engine.db.row("select id from clips where state = 'scored' order by score desc")
     engine.pick_clip(second["id"])
     for c in engine.db.rows(

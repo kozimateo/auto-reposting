@@ -1,8 +1,6 @@
 """The pipeline: take in approved clips, learn from past reposts, score, schedule and prompt.
 
-TikTok and Instagram expose no API for the Repost button, so the last step is a
-prompt to the account team: the clip opens in the app, they tap Repost, and the
-done link records it. Everything before and after that tap is automatic.
+Native reposts only. The optional browser worker handles scheduled picks separately.
 """
 
 import base64
@@ -95,10 +93,10 @@ class Engine:
         return bool(signature) and hmac.compare_digest(self.sign(message), signature)
 
     def links(self, pick_id: int) -> dict:
-        """Signed one-tap links for a pick: open the clip, mark it done, skip or approve it."""
+        """Signed one-tap links for a pick: open the clip, mark it done, skip it."""
         return {
             action: f"{self.base_url}/{action}/{pick_id}?s={self.sign(f'{action}:{pick_id}')}"
-            for action in ("open", "done", "skip", "approve")
+            for action in ("open", "done", "skip")
         }
 
     def picks_url(self) -> str:
@@ -202,12 +200,8 @@ class Engine:
         return count
 
     # --- repost history ---------------------------------------------------------------------
-    def mark_reposted(self, clip_id: int, when: float | None = None, history: bool = True) -> None:
-        """Record that the creator's account reposted a clip.
-
-        Native reposts become training data straight away (views gained on the clipper's
-        post). Auto-posted clips are learned from when the creator's uploads are synced.
-        """
+    def mark_reposted(self, clip_id: int, when: float | None = None) -> None:
+        """Record that the creator's account reposted a clip; it becomes training data."""
         clip = self.db.row("select * from clips where id = ?", (clip_id,))
         if not clip:
             raise ValueError("Clip not found")
@@ -216,13 +210,11 @@ class Engine:
             "update clips set state = 'reposted', reposted_at = ?, views_at_repost = ? where id = ?",
             (when, clip["views"], clip_id),
         )
-        if history:
-            self.db.execute(
-                "update picks set status = 'done', done_at = ?, updated_at = ? where clip_id = ? "
-                "and status != 'done'",
-                (when, now(), clip_id),
-            )
-            self._update_repost_history(clip_id)
+        self.db.execute(
+            "update picks set status = 'done', done_at = ?, updated_at = ? where clip_id = ?",
+            (when, now(), clip_id),
+        )
+        self._update_repost_history(clip_id)
 
     def _update_repost_history(self, clip_id: int) -> None:
         """Keep the repost's training row in step with the clip's latest numbers."""
@@ -452,90 +444,44 @@ class Engine:
             t = (moment.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)).timestamp()
         return t
 
-    def mode(self) -> str:
-        """Current posting mode: ``auto_post`` or ``one_tap``."""
-        return self.db.settings().get("mode", "one_tap")
-
-    def pick_clip(
-        self, clip_id: int, due_at: float | None = None, approved: bool = True
-    ) -> list[int]:
-        """Schedule a clip and return the pick ids.
-
-        One-tap mode schedules a native repost on the clip's own platform. Auto-post mode
-        schedules a new post on every platform. ``approved=False`` holds the picks until
-        someone approves them.
-        """
+    def pick_clip(self, clip_id: int, due_at: float | None = None) -> int:
+        """Schedule a clip for reposting on its own platform; returns the pick id."""
         clip = self.db.row("select * from clips where id = ?", (clip_id,))
         if not clip:
             raise ValueError("Clip not found")
         if not (clip["approved"] and clip["consent"]):
             raise ValueError("Clip needs campaign approval and the clipper's opt-in")
-        if self.mode() == "auto_post":
-            if not clip["file_path"]:
-                raise ValueError("Upload the clip's original file to post it automatically")
-            platforms = PLATFORMS
-        else:
-            if clip["platform"] not in PLATFORMS:
-                raise ValueError("Only TikTok and Instagram posts can be reposted")
-            platforms = (clip["platform"],)
-        status = "scheduled" if approved else "awaiting"
-        ids = []
-        for platform in platforms:
-            existing = self.db.row(
-                "select id from picks where clip_id = ? and platform = ?", (clip_id, platform)
-            )
-            if existing:
-                ids.append(existing["id"])
-                continue
-            ids.append(
-                self.db.execute(
-                    "insert into picks(clip_id, platform, due_at, status, caption, updated_at) "
-                    "values(?,?,?,?,?,?)",
-                    (
-                        clip_id,
-                        platform,
-                        due_at or self.next_slot(platform),
-                        status,
-                        self.caption_for(clip),
-                        now(),
-                    ),
-                ).lastrowid
-            )
+        if clip["platform"] not in PLATFORMS:
+            raise ValueError("Only TikTok and Instagram posts can be reposted")
+        existing = self.db.row(
+            "select id from picks where clip_id = ? and platform = ?", (clip_id, clip["platform"])
+        )
+        if existing:
+            return existing["id"]
+        pick_id = self.db.execute(
+            "insert into picks(clip_id, platform, due_at, updated_at) values(?,?,?,?)",
+            (clip_id, clip["platform"], due_at or self.next_slot(clip["platform"]), now()),
+        ).lastrowid
         self.db.execute("update clips set state = 'picked' where id = ?", (clip_id,))
-        return ids
-
-    def approve_pick(self, pick_id: int) -> None:
-        """Release a held clip (all its platforms) so it posts at its slot, or now if that has passed."""
-        pick = self.db.row("select clip_id from picks where id = ?", (pick_id,))
-        if pick:
-            self.db.execute(
-                "update picks set status = 'scheduled', updated_at = ? where clip_id = ? and status = 'awaiting'",
-                (now(), pick["clip_id"]),
-            )
-
-    def _release_clip(self, clip_id: int, state: str) -> None:
-        if not self.db.row(
-            "select id from picks where clip_id = ? and status not in ('skipped')", (clip_id,)
-        ):
-            self.db.execute("update clips set state = ? where id = ?", (state, clip_id))
+        return pick_id
 
     def unpick(self, pick_id: int) -> None:
         """Remove a pending pick and return its clip to the ranking."""
         pick = self.db.row("select * from picks where id = ?", (pick_id,))
-        if not pick or pick["status"] in ("done", "publishing"):
+        if not pick or pick["status"] == "done":
             raise ValueError("Only pending picks can be removed")
         self.db.execute("delete from picks where id = ?", (pick_id,))
-        self._release_clip(pick["clip_id"], "scored")
+        self.db.execute("update clips set state = 'scored' where id = ?", (pick["clip_id"],))
 
     def skip_pick(self, pick_id: int) -> None:
         """The team decided not to repost this one."""
         pick = self.db.row("select * from picks where id = ?", (pick_id,))
-        if not pick or pick["status"] in ("done", "publishing"):
+        if not pick or pick["status"] == "done":
             return
         self.db.execute(
             "update picks set status = 'skipped', updated_at = ? where id = ?", (now(), pick_id)
         )
-        self._release_clip(pick["clip_id"], "skipped")
+        self.db.execute("update clips set state = 'skipped' where id = ?", (pick["clip_id"],))
 
     def complete_pick(self, pick_id: int) -> None:
         """The team tapped Repost; record it."""
@@ -557,53 +503,33 @@ class Engine:
         return row["post_url"]
 
     def autopilot(self) -> list[int]:
-        """Pick the best eligible clips above the threshold when autopilot is on.
-
-        With ``require_approval`` in auto-post mode the picks wait for a person and an
-        approval prompt goes out; otherwise they post on schedule with no one involved.
-        """
+        """Pick the best eligible clips above the threshold when autopilot is on."""
         settings = self.db.settings()
         if not settings["autopilot"]:
             return []
-        hold = settings.get("require_approval") and settings.get("mode") == "auto_post"
         picked = []
         for c in self.db.rows(
             "select id from clips where state = 'scored' and score >= ? order by score desc limit 10",
             (settings["threshold"],),
         ):
-            ids = self.pick_clip(c["id"], approved=not hold)
-            picked += ids
-            if hold:
-                self._ask_approval(ids)
+            picked.append(self.pick_clip(c["id"]))
         return picked
-
-    def _ask_approval(self, pick_ids: list[int]) -> None:
-        if not notify.channels() or not pick_ids:
-            return
-        row = self.db.row(
-            "select c.clipper, c.caption, c.score from picks p join clips c on c.id = p.clip_id where p.id = ?",
-            (pick_ids[0],),
-        )
-        links = [self.links(i)["approve"] for i in pick_ids]
-        try:
-            notify.send(notify.format_approval(row, links))
-        except Exception:  # noqa: BLE001 - the console still lists it
-            log.exception("approval prompt failed")
 
     def due_picks(self, include_future: bool = False) -> list[dict]:
         """Pending picks with their clip, soonest first."""
         rows = self.db.rows(
-            "select p.*, c.clipper, c.caption as source_caption, c.post_url, c.score, c.views from picks p "
-            "join clips c on c.id = p.clip_id where p.status in ('scheduled', 'notified', 'awaiting') "
+            "select p.*, c.clipper, c.caption, c.post_url, c.score, c.views from picks p "
+            "join clips c on c.id = p.clip_id where c.platform = p.platform "
+            "and p.status in ('scheduled', 'notified') "
             + ("" if include_future else "and p.due_at <= ? ")
             + "order by p.due_at",
             () if include_future else (now(),),
         )
-        return [{**r, "caption": r["source_caption"], "links": self.links(r["id"])} for r in rows]
+        return [{**r, "links": self.links(r["id"])} for r in rows]
 
     def notify_due(self) -> list[int]:
-        """One-tap mode: send a repost prompt for every pick that has come due."""
-        if not notify.channels():
+        """Send a prompt for every pick that has come due and was not announced yet."""
+        if not notify.channels() or os.getenv("NATIVE_WORKER") == "1":
             return []
         sent = []
         for pick in self.due_picks():
@@ -621,93 +547,6 @@ class Engine:
             sent.append(pick["id"])
         return sent
 
-    # --- auto-post --------------------------------------------------------------------------
-    def caption_for(self, clip: dict) -> str:
-        """Caption for a new post: the clip's hook, credit to the clipper, required hashtags."""
-        settings = self.db.settings()
-        hook = S.clean_hook(clip["caption"]) or f"{settings['creator']} moment"
-        tags = " ".join(dict.fromkeys([settings["required_hashtag"], "#clips"]))
-        template = settings["caption_template"]
-        return template.format(hook=hook, clipper=clip["clipper"], hashtags=tags).strip()[:2200]
-
-    def attach_file(self, clip_id: int, data: bytes, filename: str = "clip.mp4") -> str:
-        """Store the clipper's original file for auto-post mode; returns its path."""
-        if not data:
-            raise ValueError("Empty file")
-        if b"ftyp" not in data[:64]:
-            raise ValueError("Upload an MP4 or MOV video")
-        suffix = ".mov" if filename.lower().endswith(".mov") else ".mp4"
-        media = self.data_dir / "media"
-        media.mkdir(parents=True, exist_ok=True)
-        path = media / f"clip-{clip_id}{suffix}"
-        path.write_bytes(data)
-        self.db.execute("update clips set file_path = ? where id = ?", (str(path), clip_id))
-        return str(path)
-
-    def media_url(self, path: str, ttl: int = 3600) -> str:
-        """Public, expiring URL of a stored file (Instagram fetches videos by URL)."""
-        name = Path(path).name
-        expires = int(now()) + ttl
-        return f"{self.base_url}/media/{name}?e={expires}&s={self.sign(f'{name}:{expires}')}"
-
-    def publish_due(self) -> list[dict]:
-        """Auto-post mode: publish every approved pick whose slot has come."""
-        results = []
-        for pick in self.db.rows(
-            "select * from picks where status = 'scheduled' and due_at <= ? order by due_at",
-            (now(),),
-        ):
-            self.db.execute(
-                "update picks set status = 'publishing', updated_at = ? where id = ?",
-                (now(), pick["id"]),
-            )
-            clip = self.db.row("select * from clips where id = ?", (pick["clip_id"],))
-            try:
-                remote = self._publish(
-                    pick["platform"], clip, pick["caption"] or self.caption_for(clip)
-                )
-            except Exception as e:  # noqa: BLE001 - every failure is recorded on the pick
-                log.exception("publish failed")
-                self.db.execute(
-                    "update picks set status = 'failed', error = ?, updated_at = ? where id = ?",
-                    (str(e)[:500], now(), pick["id"]),
-                )
-                results.append({"id": pick["id"], "status": "failed", "error": str(e)[:200]})
-                self._tell(
-                    f"Posting @{clip['clipper']}'s clip to {pick['platform']} failed: {str(e)[:200]}"
-                )
-                continue
-            self.db.execute(
-                "update picks set status = 'done', remote_id = ?, error = null, done_at = ?, updated_at = ? "
-                "where id = ?",
-                (remote, now(), now(), pick["id"]),
-            )
-            self.mark_reposted(clip["id"], history=False)
-            results.append({"id": pick["id"], "status": "posted", "remote_id": remote})
-            self._tell(
-                f"Posted @{clip['clipper']}'s clip to {pick['platform']} (score {clip['score']:.0f})."
-            )
-        return results
-
-    def _publish(self, platform: str, clip: dict, caption: str) -> str:
-        tokens = self.tokens(platform)
-        if not tokens:
-            raise RuntimeError(f"{platform} is not connected")
-        if not clip["file_path"] or not Path(clip["file_path"]).is_file():
-            raise RuntimeError("The clip's original file is missing")
-        if platform == "tiktok":
-            return tiktok.publish(tokens["access_token"], clip["file_path"], caption)
-        return instagram.publish(
-            tokens["access_token"], tokens["user_id"], self.media_url(clip["file_path"]), caption
-        )
-
-    def _tell(self, text: str) -> None:
-        if notify.channels():
-            try:
-                notify.send(text)
-            except Exception:  # noqa: BLE001
-                log.exception("notification failed")
-
     # --- worker -----------------------------------------------------------------------------
     def tick(self) -> dict:
         """One pass of the background loop."""
@@ -719,12 +558,7 @@ class Engine:
         self.retrain()
         report["scored"] = self.score_all()
         report["picked"] = self.autopilot()
-        if self.mode() == "auto_post":
-            report["posted"] = self.publish_due()
-            report["notified"] = []
-        else:
-            report["posted"] = []
-            report["notified"] = self.notify_due()
+        report["notified"] = self.notify_due()
         return report
 
     def run_forever(self, every_s: int = 600) -> None:

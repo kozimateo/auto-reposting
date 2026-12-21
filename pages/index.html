@@ -16,7 +16,6 @@
     <header class="top">
       <div class="brand"><i></i>Auto Reposting</div>
       <div class="row">
-        <span id="pill-mode" class="pill hot">Mode</span>
         <span id="pill-auto" class="pill">Autopilot</span>
         <span id="pill-notify" class="pill">Prompts</span>
         <button class="primary" id="run">Run now</button>
@@ -27,10 +26,9 @@
         <p class="eyebrow dot">Campaign reposts</p>
         <h1 id="headline">The best campaign clips, reposted from the creator's accounts.</h1>
         <p class="muted">
-          Learns what works on the creator's accounts, ranks every approved clip against it and
-          schedules the winners. Auto-post mode publishes them with credit to the clipper, either
-          fully automatically or after someone approves each one. One-tap mode prompts the team to
-          use the native Repost button instead.
+          Learns from what the accounts already reposted, ranks every approved clip against it,
+          schedules the winners and sends the team a one-tap prompt. They open the clip, tap Repost,
+          and the result feeds back into the ranking.
         </p>
       </section>
       <div id="notice" class="banner" hidden></div>
@@ -40,8 +38,8 @@
       <section class="card" id="due-card">
         <div class="row between">
           <div>
-            <h2 id="due-title">Repost now</h2>
-            <p class="muted small" id="due-sub">
+            <h2>Repost now</h2>
+            <p class="muted small">
               Due picks. The same list is on the phone page the team gets in each prompt.
             </p>
           </div>
@@ -154,31 +152,10 @@
             /></label>
           </div>
           <label>Blocked words (comma separated)<input name="blocked_words" /></label>
-          <label
-            >Mode
-            <select name="mode">
-              <option value="auto_post">Auto-post: the tool publishes the clips itself</option>
-              <option value="one_tap">One-tap: the team taps the native Repost button</option>
-            </select></label
-          >
-          <label
-            >Caption for auto-posts ({hook}, {clipper}, {hashtags})<textarea
-              name="caption_template"
-              rows="3"
-            ></textarea>
-          </label>
-          <label class="check"
-            ><input type="checkbox" name="require_approval" />
-            <span
-              >Auto-post: hold each clip until someone approves it (from the console or the
-              prompt)</span
-            ></label
-          >
           <label class="check"
             ><input type="checkbox" name="autopilot" />
             <span
-              >Autopilot: pick clips above the threshold on its own (with approval off, auto-post is
-              fully automatic)</span
+              >Autopilot: pick clips above the threshold and send prompts without asking</span
             ></label
           >
           <button class="primary" type="submit">Save rules</button>
@@ -248,15 +225,6 @@
         function safeUrl(u) {
           return /^https:\/\//.test(u || "") ? u : "#";
         }
-        var STATUS = {
-          scheduled: "scheduled",
-          notified: "prompt sent",
-          awaiting: "waiting for approval",
-          publishing: "posting",
-          failed: "failed",
-          done: "reposted",
-          skipped: "skipped",
-        };
         function where(p) {
           return p === "tiktok"
             ? "TikTok"
@@ -278,12 +246,6 @@
           var st = S.settings;
           $("headline").textContent =
             "The best campaign clips, reposted from " + st.creator + "'s accounts.";
-          var auto = S.mode === "auto_post";
-          $("pill-mode").textContent = auto
-            ? st.require_approval
-              ? "Auto-post · approval"
-              : "Auto-post"
-            : "One-tap repost";
           $("pill-auto").textContent = st.autopilot ? "Autopilot on" : "Autopilot off";
           $("pill-auto").className = "pill" + (st.autopilot ? " on" : "");
           $("pill-notify").textContent = S.notify.length
@@ -299,21 +261,14 @@
             return c.state === "scored";
           });
           var due = S.picks.filter(function (p) {
-            if (auto) return p.status === "awaiting" || p.status === "failed";
             return (
               (p.status === "scheduled" || p.status === "notified") && p.due_at * 1000 <= Date.now()
             );
           });
-          $("due-title").textContent = auto ? "Needs you" : "Repost now";
-          $("due-sub").textContent = auto
-            ? "Clips waiting for approval, and posts that failed. Everything else posts on its own."
-            : "Due picks. The same list is on the phone page the team gets in each prompt.";
           var stats = [
             ["Approved clips", fmt(approved.length), "submitted and approved"],
             ["Ready to pick", fmt(ready.length), "passed every rule"],
-            auto
-              ? ["Needs you", fmt(due.length), "approvals and failures"]
-              : ["Repost now", fmt(due.length), "waiting on the team"],
+            ["Repost now", fmt(due.length), "waiting on the team"],
             [
               "Reposts learned",
               fmt(S.history.learned_from.reposts),
@@ -340,65 +295,34 @@
                   el("span", { class: "pill", text: where(p.platform) }),
                   el("span", {
                     class: "pill",
-                    text: STATUS[p.status] || p.status,
+                    text: p.status === "notified" ? "prompt sent" : "due",
                   }),
                 ]),
                 el("p", { class: "caption", text: p.caption }),
-                p.error
-                  ? el("p", { class: "small", style: "color:var(--bad)", text: p.error })
-                  : null,
               ]),
-              el(
-                "div",
-                { class: "actions" },
-                auto
-                  ? [
-                      el("button", {
-                        class: "primary sm",
-                        text: p.status === "failed" ? "Retry" : "Approve",
-                        onclick: function () {
-                          act(api("POST", "/api/picks/" + p.id + "/approve"));
-                        },
-                      }),
-                      el("a", {
-                        class: "btn sm",
-                        href: safeUrl(p.post_url),
-                        target: "_blank",
-                        rel: "noopener",
-                        text: "Open post",
-                      }),
-                      el("button", {
-                        class: "sm ghost",
-                        text: "Remove",
-                        onclick: function () {
-                          act(api("DELETE", "/api/picks/" + p.id));
-                        },
-                      }),
-                    ]
-                  : [
-                      el("a", {
-                        class: "btn primary sm",
-                        href: safeUrl(p.post_url),
-                        target: "_blank",
-                        rel: "noopener",
-                        text: "Open clip",
-                      }),
-                      el("button", {
-                        class: "sm",
-                        text: "Mark reposted",
-                        onclick: function () {
-                          act(api("POST", "/api/picks/" + p.id + "/done"));
-                        },
-                      }),
-                      el("button", {
-                        class: "sm ghost",
-                        text: "Remove",
-                        onclick: function () {
-                          act(api("DELETE", "/api/picks/" + p.id));
-                        },
-                      }),
-                    ],
-              ),
+              el("div", { class: "actions" }, [
+                el("a", {
+                  class: "btn primary sm",
+                  href: safeUrl(p.post_url),
+                  target: "_blank",
+                  rel: "noopener",
+                  text: "Open clip",
+                }),
+                el("button", {
+                  class: "sm",
+                  text: "Mark reposted",
+                  onclick: function () {
+                    act(api("POST", "/api/picks/" + p.id + "/done"));
+                  },
+                }),
+                el("button", {
+                  class: "sm ghost",
+                  text: "Remove",
+                  onclick: function () {
+                    act(api("DELETE", "/api/picks/" + p.id));
+                  },
+                }),
+              ]),
             ]);
           });
           $("due").replaceChildren.apply(
@@ -408,9 +332,7 @@
               : [
                   el("li", {
                     class: "empty",
-                    text: auto
-                      ? "Nothing needs you. Picked clips post automatically at their slots."
-                      : "Nothing due. Picked clips appear here at their scheduled time.",
+                    text: "Nothing due. Picked clips appear here at their scheduled time.",
                   }),
                 ],
           );
@@ -562,26 +484,12 @@
                 rel: "noopener",
                 text: "Open post",
               }),
-              el("label", { class: "btn sm" }, [
-                c.has_file ? "Replace file" : "Upload file",
-                el("input", {
-                  type: "file",
-                  accept: "video/mp4,video/quicktime,.mp4,.mov",
-                  hidden: "",
-                  onchange: function () {
-                    var fd = new FormData();
-                    fd.append("file", this.files[0]);
-                    notice("Uploading...");
-                    act(api("POST", "/api/clips/" + c.id + "/file", fd));
-                  },
-                }),
-              ]),
             ];
             if (c.state === "scored")
               actions.unshift(
                 el("button", {
                   class: "primary sm",
-                  text: S.mode === "auto_post" ? "Schedule post" : "Pick for repost",
+                  text: "Pick for repost",
                   onclick: function () {
                     act(api("POST", "/api/clips/" + c.id + "/pick", {}));
                   },
@@ -658,10 +566,6 @@
                     text: c.approved ? "approved" : "awaiting approval",
                   }),
                   el("span", { class: "pill", text: c.state }),
-                  el("span", {
-                    class: "pill " + (c.has_file ? "tag-ok" : ""),
-                    text: c.has_file ? "file ready" : "no file",
-                  }),
                 ]),
                 el("p", { class: "caption", text: c.caption || "(no caption)" }),
                 el("div", { class: "bars" }, bars),
@@ -693,7 +597,7 @@
 
         function renderSchedule() {
           var rows = S.picks.map(function (p) {
-            var pending = ["scheduled", "notified", "awaiting", "failed"].indexOf(p.status) >= 0;
+            var pending = p.status === "scheduled" || p.status === "notified";
             return el("tr", {}, [
               el("td", { class: "mono", text: when(p.due_at) }),
               el("td", { text: where(p.platform) }),
@@ -709,9 +613,12 @@
               el("td", { class: "mono", text: Math.round(p.score) }),
               el("td", {
                 text:
-                  (p.status === "done" && S.mode === "auto_post" ? "posted" : STATUS[p.status]) ||
-                  p.status,
-                title: p.error || "",
+                  {
+                    scheduled: "scheduled",
+                    notified: "prompt sent",
+                    done: "reposted",
+                    skipped: "skipped",
+                  }[p.status] || p.status,
               }),
               el(
                 "td",
@@ -761,9 +668,6 @@
           f.cap_instagram.value = st.daily_cap.instagram;
           f.blocked_words.value = st.blocked_words.join(", ");
           f.autopilot.checked = !!st.autopilot;
-          f.require_approval.checked = !!st.require_approval;
-          f.mode.value = st.mode;
-          f.caption_template.value = st.caption_template;
         }
 
         function renderConnect() {
@@ -802,8 +706,6 @@
                   r.scored +
                   " clips, picked " +
                   r.picked.length +
-                  ", posted " +
-                  r.posted.length +
                   ", sent " +
                   r.notified.length +
                   " prompts.",
@@ -894,9 +796,6 @@
               })
               .filter(Boolean),
             autopilot: sf.autopilot.checked,
-            require_approval: sf.require_approval.checked,
-            mode: sf.mode.value,
-            caption_template: sf.caption_template.value,
           };
           api("POST", "/api/settings", body).then(
             function () {

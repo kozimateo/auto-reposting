@@ -42,15 +42,6 @@ def format_pick(pick: dict, links: dict) -> str:
     return "\n".join(line for line in lines if line)
 
 
-def format_approval(clip: dict, approve_links: list[str]) -> str:
-    """Prompt asking the team to approve a clip before it posts automatically."""
-    caption = (clip.get("caption") or "").strip().replace("\n", " ")[:120]
-    lines = [f"Approve to post: @{clip['clipper']} (score {clip['score']:.0f})", caption]
-    lines += [f"Approve: {link}" for link in approve_links[:1]]
-    lines.append("It posts at its scheduled slot once approved. Ignore it to skip.")
-    return "\n".join(line for line in lines if line)
-
-
 def send(text: str) -> list[str]:
     """Send a message to every configured channel; returns the channels that accepted it.
 

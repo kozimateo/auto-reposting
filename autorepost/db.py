@@ -23,7 +23,6 @@ create table if not exists clips (
     posted_at real,
     approved integer not null default 0,
     consent integer not null default 0,
-    file_path text,
     score real,
     score_detail text,
     state text not null default 'new',
@@ -47,18 +46,14 @@ create table if not exists channel_posts (
 );
 create table if not exists picks (
     id integer primary key autoincrement,
-    clip_id integer not null references clips(id),
+    clip_id integer not null unique references clips(id),
     platform text not null,
     due_at real not null,
     status text not null default 'scheduled',
-    caption text,
-    remote_id text,
-    error text,
     notified_at real,
     opened_at real,
     done_at real,
-    updated_at real not null,
-    unique (clip_id, platform)
+    updated_at real not null
 );
 create table if not exists connections (
     platform text primary key,
@@ -74,9 +69,7 @@ create table if not exists settings (
 """
 
 DEFAULTS = {
-    "mode": "one_tap",
     "autopilot": False,
-    "require_approval": False,
     "threshold": 72,
     "daily_cap": {"tiktok": 3, "instagram": 3},
     "min_gap_minutes": 120,
@@ -87,9 +80,7 @@ DEFAULTS = {
     "max_duration_s": 90,
     "blocked_words": ["hate", "exposed", "scam", "fraud", "cringe"],
     "learn_after_hours": 48,
-    "caption_template": "{hook}\n\nclip by @{clipper}\n{hashtags}",
 }
-MODES = ("one_tap", "auto_post")
 
 
 class Database:
