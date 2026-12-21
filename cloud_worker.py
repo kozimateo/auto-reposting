@@ -163,11 +163,12 @@ class Cloud:
             try:
                 native.original(site, pick["post_url"])
                 remote = session(data["context"])
+
+                def dispatch(page, selected=pick):
+                    native.process(self.engine, page, site, data["handle"], selected)
+
                 try:
-                    visit(
-                        remote["connectUrl"],
-                        lambda page: native.process(self.engine, page, site, data["handle"], pick),
-                    )
+                    visit(remote["connectUrl"], dispatch)
                 finally:
                     release(remote["id"])
                 data["ready"] = time.time() + 60
