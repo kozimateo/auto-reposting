@@ -1,10 +1,8 @@
-"""Instagram: OAuth (Instagram Login), reading the account's own Reels, and Reels publishing.
+"""Instagram: OAuth (Instagram Login) and reading the account's own Reels.
 
-Uses the Instagram API with Instagram Login on graph.instagram.com. Scopes:
-``instagram_business_basic`` for reading, plus ``instagram_business_content_publish``
-for the auto-post mode. Publishing needs the video at a public URL; the app serves
-each file at a signed, expiring URL under PUBLIC_BASE_URL. Instagram allows 100
-API-published posts per 24 hours. There is no API for the Repost button.
+Uses the Instagram API with Instagram Login on graph.instagram.com with the
+``instagram_business_basic`` scope. The API has no repost endpoint, so this
+module only reads.
 """
 
 import os
@@ -17,7 +15,7 @@ from autorepost import http
 GRAPH = "https://graph.instagram.com"
 VERSION = os.environ.get("INSTAGRAM_API_VERSION", "v27.0")
 AUTH_URL = "https://www.instagram.com/oauth/authorize"
-SCOPES = "instagram_business_basic,instagram_business_content_publish"
+SCOPES = "instagram_business_basic"
 
 
 def _client() -> tuple[str, str]:
@@ -147,39 +145,3 @@ def _ts(value: str | None) -> float | None:
     from datetime import datetime
 
     return datetime.strptime(value, "%Y-%m-%dT%H:%M:%S%z").timestamp()
-
-
-def publish(
-    token: str, ig_user_id: str, video_url: str, caption: str, wait_s: int = 300, poll_s: int = 10
-) -> str:
-    """Create a Reels container from a public video URL, wait until it is ready, and publish it."""
-    container = http.request(
-        "POST",
-        f"{GRAPH}/{VERSION}/{ig_user_id}/media",
-        params={"access_token": token},
-        json_body={
-            "media_type": "REELS",
-            "video_url": video_url,
-            "caption": caption[:2200],
-            "share_to_feed": True,
-        },
-    )["id"]
-    deadline = time.time() + wait_s
-    while True:
-        state = http.request(
-            "GET",
-            f"{GRAPH}/{VERSION}/{container}",
-            params={"fields": "status_code", "access_token": token},
-        )
-        code = state.get("status_code")
-        if code == "FINISHED":
-            break
-        if code in ("ERROR", "EXPIRED") or time.time() > deadline:
-            raise RuntimeError(f"Instagram container {container} ended as {code}")
-        time.sleep(poll_s)
-    return http.request(
-        "POST",
-        f"{GRAPH}/{VERSION}/{ig_user_id}/media_publish",
-        params={"access_token": token},
-        json_body={"creation_id": container},
-    )["id"]

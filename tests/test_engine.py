@@ -12,7 +12,7 @@ from autorepost import http, notify
 from autorepost import model as M
 from autorepost import scoring as S
 from autorepost.db import Database
-from autorepost.platforms import instagram, tiktok
+from autorepost.platforms import tiktok
 
 DAY = 86400
 
@@ -206,7 +206,7 @@ def test_daily_cap_and_gap(engine):
     for i in range(4):
         cid = engine.ingest(clip(post_url=f"https://www.tiktok.com/@a/video/{i}"))
         times.append(
-            engine.db.row("select due_at from picks where id = ?", (engine.pick_clip(cid)[0],))[
+            engine.db.row("select due_at from picks where id = ?", (engine.pick_clip(cid),))[
                 "due_at"
             ]
         )
@@ -301,157 +301,3 @@ def test_tiktok_list_videos_maps_stats():
     finally:
         http.set_transport(None)
     assert posts[0]["id"] == "tt:7" and posts[0]["views"] == 1000
-
-
-MP4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 2048
-
-
-def connect_both(engine):
-    far = time.time() + 99_999
-    engine.save_connection("tiktok", {"access_token": "tt", "expires_at": far}, "lacy")
-    engine.save_connection(
-        "instagram", {"access_token": "ig", "user_id": "123", "expires_at": far}, "lacy"
-    )
-
-
-def publish_transport():
-    fake = FakeTransport(
-        [
-            (
-                "creator_info",
-                {"data": {"privacy_level_options": ["PUBLIC_TO_EVERYONE", "SELF_ONLY"]}},
-            ),
-            (
-                "video/init",
-                {"data": {"publish_id": "tt_pub_1", "upload_url": "https://upload.example/u"}},
-            ),
-            ("upload.example", {}),
-            ("/media_publish", {"id": "ig_media_1"}),
-            ("/123/media", {"id": "c1"}),
-            ("/c1", {"status_code": "FINISHED"}),
-        ]
-    )
-    http.set_transport(fake)
-    return fake
-
-
-def test_auto_post_is_fully_automatic(engine):
-    engine.db.update_settings(
-        {"mode": "auto_post", "autopilot": True, "threshold": 0, "min_gap_minutes": 0}
-    )
-    connect_both(engine)
-    cid = engine.ingest(clip(clipper="autoclipper", caption="Lacy loses it in ranked #Lacy"))
-    engine.attach_file(cid, MP4, "clip.mp4")
-    fake = publish_transport()
-    try:
-        engine.score_all()
-        picks = engine.autopilot()
-        assert len(picks) == 2  # one new post per platform
-        engine.db.execute("update picks set due_at = ?", (time.time() - 1,))
-        results = engine.publish_due()
-    finally:
-        http.set_transport(None)
-    assert sorted(r["remote_id"] for r in results) == ["ig_media_1", "tt_pub_1"]
-    assert engine.db.row("select state from clips where id = ?", (cid,))["state"] == "reposted"
-    init = json.loads(next(c[3] for c in fake.calls if "video/init" in c[1]))
-    assert init["post_info"]["privacy_level"] == "PUBLIC_TO_EVERYONE"
-    assert (
-        "clip by @autoclipper" in init["post_info"]["title"]
-        and "#Lacy" in init["post_info"]["title"]
-    )
-    container = json.loads(
-        next(c[3] for c in fake.calls if c[1].split("?")[0].endswith("/123/media"))
-    )
-    assert container["media_type"] == "REELS" and "/media/clip-" in container["video_url"]
-    assert engine.publish_due() == []  # nothing posts twice
-
-
-def test_auto_post_waits_for_approval(engine, transport, monkeypatch):
-    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/1/x")
-    engine.db.update_settings(
-        {
-            "mode": "auto_post",
-            "autopilot": True,
-            "require_approval": True,
-            "threshold": 0,
-            "min_gap_minutes": 0,
-        }
-    )
-    cid = engine.ingest(clip())
-    engine.attach_file(cid, MP4)
-    engine.score_all()
-    picks = engine.autopilot()
-    assert {r["status"] for r in engine.db.rows("select status from picks")} == {"awaiting"}
-    prompt = json.loads(transport.calls[0][3])["content"]
-    assert "Approve to post" in prompt and "/approve/" in prompt
-    engine.db.execute("update picks set due_at = ?", (time.time() - 1,))
-    assert engine.publish_due() == []  # held until approved
-    engine.approve_pick(picks[0])
-    assert {r["status"] for r in engine.db.rows("select status from picks")} == {"scheduled"}
-
-
-def test_auto_post_needs_the_file_and_records_failures(engine):
-    engine.db.update_settings({"mode": "auto_post"})
-    cid = engine.ingest(clip())
-    engine.score_all()
-    detail = json.loads(
-        engine.db.row("select score_detail from clips where id = ?", (cid,))["score_detail"]
-    )
-    assert any("Original file" in p for p in detail["problems"])
-    with pytest.raises(ValueError):
-        engine.pick_clip(cid)
-    engine.attach_file(cid, MP4)
-    engine.pick_clip(cid, due_at=time.time() - 1)
-    results = engine.publish_due()  # no accounts connected
-    assert all(r["status"] == "failed" for r in results)
-    assert "not connected" in engine.db.row("select error from picks")["error"]
-
-
-def test_attach_file_rejects_non_video(engine):
-    cid = engine.ingest(clip())
-    with pytest.raises(ValueError):
-        engine.attach_file(cid, b"<html>not a video</html>")
-
-
-def test_tiktok_publish_uploads_in_chunks(tmp_path):
-    video = tmp_path / "v.mp4"
-    video.write_bytes(b"0" * 23_000_000)
-    fake = FakeTransport([
-        ("creator_info", {"data": {"privacy_level_options": ["MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"]}}),
-        ("video/init", {"data": {"publish_id": "p1", "upload_url": "https://upload.example/u"}}),
-        ("upload.example", {}),
-    ])  # fmt: skip
-    http.set_transport(fake)
-    try:
-        assert tiktok.publish("tok", str(video), "Lacy #Lacy") == "p1"
-    finally:
-        http.set_transport(None)
-    init = json.loads(next(c[3] for c in fake.calls if "video/init" in c[1]))
-    assert init["post_info"]["privacy_level"] == "MUTUAL_FOLLOW_FRIENDS"
-    assert init["source_info"]["total_chunk_count"] == 2
-    puts = [c for c in fake.calls if c[0] == "PUT"]
-    assert [p[2]["Content-Range"] for p in puts] == [
-        "bytes 0-9999999/23000000",
-        "bytes 10000000-22999999/23000000",
-    ]
-
-
-def test_instagram_publish_waits_for_container():
-    states = iter(["IN_PROGRESS", "FINISHED"])
-
-    class Polling(FakeTransport):
-        def __call__(self, method, url, headers, data):
-            if "/c1" in url:
-                self.calls.append((method, url, headers, data))
-                return 200, json.dumps({"status_code": next(states)}).encode()
-            return super().__call__(method, url, headers, data)
-
-    fake = Polling([("/media_publish", {"id": "ig_media_1"}), ("/123/media", {"id": "c1"})])
-    http.set_transport(fake)
-    try:
-        assert (
-            instagram.publish("tok", "123", "https://x/v.mp4", "Lacy #Lacy", poll_s=0)
-            == "ig_media_1"
-        )
-    finally:
-        http.set_transport(None)

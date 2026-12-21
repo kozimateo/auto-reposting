@@ -1,13 +1,12 @@
-"""Auto Reposting web app: console, clipper widget, webhook, one-tap links, media and OAuth.
+"""Auto Reposting web app: console, clipper widget, webhook, one-tap repost links and OAuth.
 
 Environment:
   ADMIN_TOKEN            console password (required on a public host)
   PUBLIC_BASE_URL        public https URL of this app (OAuth redirects, links in prompts)
   WEBHOOK_SECRET         shared secret for signed submission webhooks
   ALLOWED_HOSTS          comma-separated host names (default 127.0.0.1,localhost)
-  DISCORD_WEBHOOK_URL    and/or TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID for prompts and post reports
-  AUTOREPOST_MAX_UPLOAD_MB  largest clip file the widget accepts (default 300)
-  TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET, INSTAGRAM_APP_ID / INSTAGRAM_APP_SECRET (needed for auto-post and own-upload history)
+  DISCORD_WEBHOOK_URL    and/or TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID for repost prompts
+  TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET, INSTAGRAM_APP_ID / INSTAGRAM_APP_SECRET (optional)
   AUTOREPOST_SECRET_KEY  Fernet key for stored tokens (generated into data/ if unset)
   AUTOREPOST_DB          SQLite path (default data/autorepost.db)
   AUTOREPOST_WORKER_SECONDS  background loop interval (default 600; 0 disables)
@@ -25,7 +24,7 @@ from pathlib import Path
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -33,7 +32,7 @@ ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)
 from autorepost import engine as E  # noqa: E402
 from autorepost import notify  # noqa: E402
-from autorepost.db import MODES, Database  # noqa: E402
+from autorepost.db import Database  # noqa: E402
 from autorepost.platforms import instagram, tiktok  # noqa: E402
 
 DB = Database(os.environ.get("AUTOREPOST_DB", "data/autorepost.db"))
@@ -41,7 +40,6 @@ ENGINE = E.Engine(DB)
 ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
 WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "")
 PUBLIC_BASE = ENGINE.base_url
-MAX_UPLOAD = int(os.environ.get("AUTOREPOST_MAX_UPLOAD_MB", "300")) * 1024 * 1024
 HOSTS = [
     h.strip()
     for h in os.environ.get("ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
@@ -64,8 +62,6 @@ PUBLIC_PATHS = (
     "/done/",
     "/skip/",
     "/picks",
-    "/approve/",
-    "/media/",
 )
 OPEN_POSTS = ("/api/submit", "/api/submissions")
 
@@ -185,7 +181,7 @@ def _rate_limit(key: str, limit: int = 10, window: int = 3600) -> None:
 
 
 @app.post("/api/submit")
-async def submit(
+def submit(
     request: Request,
     clipper: str = Form(...),
     post_url: str = Form(...),
@@ -195,6 +191,8 @@ async def submit(
 ):
     _rate_limit(request.client.host if request.client else "unknown")
     creator = DB.settings()["creator"]
+    if file is not None:
+        raise HTTPException(400, "Submit the original post link only.")
     if not consent:
         raise HTTPException(400, f"Tick the box to allow {creator}'s accounts to repost your clip.")
     post_url = post_url.strip()
@@ -211,14 +209,6 @@ async def submit(
             "posted_at": time.time(),
         }
     )
-    if file is not None and file.filename:
-        data = await file.read(MAX_UPLOAD + 1)
-        if len(data) > MAX_UPLOAD:
-            raise HTTPException(413, "File too large.")
-        try:
-            ENGINE.attach_file(clip_id, data, file.filename)
-        except ValueError as e:
-            raise HTTPException(400, str(e)) from e
     return {
         "ok": True,
         "id": clip_id,
@@ -275,19 +265,8 @@ def _confirm(action: str, pick_id: int, s: str) -> HTMLResponse:
     )
     if not row:
         raise HTTPException(404)
-    label = {"done": "Mark as reposted", "skip": "Skip this clip", "approve": "Approve and post"}[
-        action
-    ]
-    already = {
-        "done": "Already posted.",
-        "skipped": "This clip was skipped.",
-        "publishing": "Posting now.",
-        "failed": "Posting failed. Check the console.",
-    }
-    if action == "approve" and row["status"] in ("scheduled", "notified"):
-        return _page(
-            "Approved", '<h1>Already approved.</h1><p class="muted">It posts at its slot.</p>'
-        )
+    label = "Mark as reposted" if action == "done" else "Skip this clip"
+    already = {"done": "Already marked as reposted.", "skipped": "This clip was skipped."}
     if row["status"] in already:
         return _page(
             "Auto Reposting",
@@ -312,34 +291,6 @@ def skip_page(pick_id: int, s: str = ""):
     return _confirm("skip", pick_id, s)
 
 
-@app.get("/approve/{pick_id}")
-def approve_page(pick_id: int, s: str = ""):
-    return _confirm("approve", pick_id, s)
-
-
-@app.post("/approve/{pick_id}")
-def approve_link(pick_id: int, s: str = Form("")):
-    _verify("approve", pick_id, s)
-    ENGINE.approve_pick(pick_id)
-    return _page(
-        "Approved", '<h1>Approved.</h1><p class="muted">It posts automatically at its slot.</p>'
-    )
-
-
-@app.get("/media/{name}")
-def media(name: str, e: int = 0, s: str = ""):
-    if "/" in name or not name.startswith("clip-") or e < time.time():
-        raise HTTPException(404)
-    if not ENGINE.check(f"{name}:{e}", s):
-        raise HTTPException(404)
-    path = ENGINE.data_dir / "media" / name
-    if not path.is_file():
-        raise HTTPException(404)
-    return FileResponse(
-        path, media_type="video/quicktime" if name.endswith(".mov") else "video/mp4"
-    )
-
-
 @app.post("/done/{pick_id}")
 def done(pick_id: int, s: str = Form("")):
     _verify("done", pick_id, s)
@@ -361,54 +312,27 @@ def skip_link(pick_id: int, s: str = Form("")):
 def picks_page(k: str = ""):
     if not ENGINE.check("picks", k):
         raise HTTPException(404)
-    auto = ENGINE.mode() == "auto_post"
-    picks = [
-        p
-        for p in ENGINE.due_picks(include_future=True)
-        if (p["status"] == "awaiting") == auto or (not auto and p["status"] != "awaiting")
-    ]
+    picks = ENGINE.due_picks(include_future=True)
     items = []
     for p in picks:
         due = p["due_at"] <= time.time()
         when = "Now" if due else datetime.fromtimestamp(p["due_at"], UTC).strftime("%a %H:%M UTC")
         where = "TikTok" if p["platform"] == "tiktok" else "Instagram"
-        sig_skip = ENGINE.sign(f"skip:{p['id']}")
-        sig_approve = ENGINE.sign(f"approve:{p['id']}")
         sig_done = ENGINE.sign(f"done:{p['id']}")
-        if auto:
-            first = (
-                f'<a class="btn" href="{html.escape(p["post_url"])}" rel="noopener">View clip</a>'
-                if p["post_url"].startswith("https://")
-                else "<span></span>"
-            )
-            second = (
-                f'<form method="post" action="/approve/{p["id"]}"><input type="hidden" name="s" '
-                f'value="{sig_approve}"><button class="btn primary" type="submit">Approve</button></form>'
-            )
-        else:
-            first = f'<a class="btn primary" href="{html.escape(p["links"]["open"])}">Open</a>'
-            second = (
-                f'<form method="post" action="/done/{p["id"]}"><input type="hidden" name="s" '
-                f'value="{sig_done}"><button class="btn" type="submit">Reposted</button></form>'
-            )
+        sig_skip = ENGINE.sign(f"skip:{p['id']}")
         items.append(
             f"""<li class="pick{" due" if due else ""}"><div class="pick-head"><span class="score">{p["score"]:.0f}</span>
 <div><p class="eyebrow">{where} · {html.escape(when)}</p><p class="who">@{html.escape(p["clipper"])}</p></div></div>
 <p class="muted">{html.escape(p["caption"][:160])}</p>
-<div class="pick-actions">{first}{second}
+<div class="pick-actions"><a class="btn primary" href="{html.escape(p["links"]["open"])}">Open</a>
+<form method="post" action="/done/{p["id"]}"><input type="hidden" name="s" value="{sig_done}"><button class="btn" type="submit">Reposted</button></form>
 <form method="post" action="/skip/{p["id"]}"><input type="hidden" name="s" value="{sig_skip}"><button class="btn ghost" type="submit">Skip</button></form></div></li>"""
         )
-    empty = "Nothing waiting for approval." if auto else "Nothing to repost right now."
-    body = "".join(items) or f'<li class="empty">{empty}</li>'
-    title, sub = (
-        ("Approvals", "Approve a clip and it posts automatically at its slot.")
-        if auto
-        else ("Reposts", "Open the clip, tap Repost in the app, then tap Reposted here.")
-    )
+    body = "".join(items) or '<li class="empty">Nothing to repost right now.</li>'
     return _page(
-        title,
-        f"""<p class="eyebrow">Auto Reposting</p><h1>{title}</h1>
-<p class="muted">{sub}</p><ol class="picks">{body}</ol>""",
+        "Reposts",
+        f"""<p class="eyebrow">Auto Reposting</p><h1>Reposts</h1>
+<p class="muted">Open the clip, tap Repost in the app, then tap Reposted here.</p><ol class="picks">{body}</ol>""",
     )
 
 
@@ -417,11 +341,11 @@ def picks_page(k: str = ""):
 def state():
     clips = DB.rows("select * from clips order by coalesce(score, -1) desc, id desc limit 300")
     for c in clips:
+        c.pop("file_path", None)
         c["score_detail"] = json.loads(c["score_detail"] or "null")
-        c["has_file"] = bool(c.pop("file_path"))
     picks = DB.rows(
         "select p.*, c.clipper, c.caption, c.post_url, c.score from picks p join clips c on c.id = p.clip_id "
-        "order by p.due_at desc limit 200"
+        "where p.platform = c.platform order by p.due_at desc limit 200"
     )
     return {
         "clips": clips,
@@ -429,7 +353,6 @@ def state():
         "history": ENGINE.insights(),
         "connections": ENGINE.connections(),
         "settings": DB.settings(),
-        "mode": ENGINE.mode(),
         "notify": notify.channels(),
         "picks_url": ENGINE.picks_url(),
         "public_base": PUBLIC_BASE,
@@ -438,9 +361,6 @@ def state():
 
 
 class SettingsIn(BaseModel):
-    mode: str | None = None
-    require_approval: bool | None = None
-    caption_template: str | None = None
     autopilot: bool | None = None
     threshold: int | None = None
     daily_cap: dict[str, int] | None = None
@@ -458,15 +378,6 @@ def settings(r: SettingsIn):
     values = {k: v for k, v in r.model_dump().items() if v is not None}
     if "threshold" in values and not 0 <= values["threshold"] <= 100:
         raise HTTPException(400, "Threshold must be between 0 and 100.")
-    if "mode" in values and values["mode"] not in MODES:
-        raise HTTPException(400, "Mode must be auto_post or one_tap.")
-    if "caption_template" in values:
-        try:
-            values["caption_template"].format(hook="", clipper="", hashtags="")
-        except (KeyError, IndexError, ValueError) as e:
-            raise HTTPException(
-                400, "The caption template may only use {hook}, {clipper} and {hashtags}."
-            ) from e
     result = DB.update_settings(values)
     ENGINE.retrain()
     ENGINE.score_all()
@@ -518,7 +429,7 @@ class PickIn(BaseModel):
 @app.post("/api/clips/{clip_id}/pick")
 def pick(clip_id: int, r: PickIn):
     try:
-        return {"picks": ENGINE.pick_clip(clip_id, r.due_at)}
+        return {"pick": ENGINE.pick_clip(clip_id, r.due_at)}
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
 
@@ -554,25 +465,6 @@ def unpick(pick_id: int):
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     ENGINE.score_all()
-    return {"ok": True}
-
-
-@app.post("/api/clips/{clip_id}/file")
-async def clip_file(clip_id: int, file: UploadFile = File(...)):
-    data = await file.read(MAX_UPLOAD + 1)
-    if len(data) > MAX_UPLOAD:
-        raise HTTPException(413, "File too large.")
-    try:
-        ENGINE.attach_file(clip_id, data, file.filename or "clip.mp4")
-    except ValueError as e:
-        raise HTTPException(400, str(e)) from e
-    ENGINE.score_all()
-    return {"ok": True}
-
-
-@app.post("/api/picks/{pick_id}/approve")
-def pick_approve(pick_id: int):
-    ENGINE.approve_pick(pick_id)
     return {"ok": True}
 
 
