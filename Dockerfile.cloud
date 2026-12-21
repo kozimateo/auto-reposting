@@ -1,0 +1,14 @@
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt playwright==1.55.0 \
+    && useradd --create-home --uid 10001 repost \
+    && mkdir /app/data && chown repost /app/data
+COPY autorepost/ autorepost/
+COPY pages/ pages/
+COPY static/ static/
+COPY run.py native_worker.py cloud_worker.py ./
+USER repost
+ENV HOST=0.0.0.0 PORT=8120 CLOUD_REPOST=1 AUTOREPOST_WORKER_SECONDS=60 PYTHONUNBUFFERED=1
+EXPOSE 8120
+CMD ["python", "run.py"]

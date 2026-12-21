@@ -33,6 +33,10 @@ def original(platform, url):
 def verify(page, platform, handle, target):
     if original(platform, page.url) != target:
         raise ValueError("Unexpected post")
+    verify_account(page, platform, handle)
+
+
+def verify_account(page, platform, handle):
     if platform == "instagram":
         profile = page.locator('a:has(img[alt*="profile picture" i])').filter(
             has_text=re.compile(r"^\s*Profile\s*$", re.I)
@@ -77,28 +81,29 @@ def repost(page, platform, handle, target, claim):
     return True
 
 
-def process(engine, page, platform, handle, pick):
-    def eligible():
-        settings = engine.db.settings()
-        clip = engine.db.row("select * from clips where id=?", (pick["clip_id"],))
-        return (
-            clip
-            and clip["state"] == "picked"
-            and clip["platform"] == platform
-            and clip["post_url"] == pick["post_url"]
-            and clip["score"] is not None
-            and clip["score"] >= settings["threshold"]
-            and json.loads(clip["score_detail"] or "{}").get("eligible") is True
-            and not scoring.compliance(clip, settings)
-            and not pick.get("remote_id")
-        )
+def eligible(engine, platform, pick):
+    settings = engine.db.settings()
+    clip = engine.db.row("select * from clips where id=?", (pick["clip_id"],))
+    return (
+        clip
+        and clip["state"] == "picked"
+        and clip["platform"] == platform
+        and clip["post_url"] == pick["post_url"]
+        and clip["score"] is not None
+        and clip["score"] >= settings["threshold"]
+        and json.loads(clip["score_detail"] or "{}").get("eligible") is True
+        and not scoring.compliance(clip, settings)
+        and not pick.get("remote_id")
+    )
 
-    if not eligible():
+
+def process(engine, page, platform, handle, pick):
+    if not eligible(engine, platform, pick):
         return
     target = original(platform, pick["post_url"])
 
     def claim():
-        if not eligible():
+        if not eligible(engine, platform, pick):
             return False
         cursor = engine.db.execute(
             "update picks set status='review', updated_at=? where id=? and platform=? "
