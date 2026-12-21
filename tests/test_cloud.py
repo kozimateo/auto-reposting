@@ -53,3 +53,24 @@ def test_cloud_dispatch_and_release(cloud, monkeypatch, fail):
         assert data["ready"] > time.time()
     cloud.step("tiktok")
     assert process.call_count == 1
+
+
+def test_approval_is_specific_to_pick_and_original(cloud, monkeypatch):
+    pick = cloud.engine.due_picks.return_value[0]
+    pick.update(id=7, post_url="https://www.tiktok.com/@author/video/123", due_at=1)
+    monkeypatch.setattr(worker.native, "eligible", lambda *_: True)
+    session = Mock()
+    monkeypatch.setattr(worker, "session", session)
+    request = {"handle": "creator", "id": 7, "url": pick["post_url"], "mode": "approval"}
+    cloud.decide("tiktok", "mode", request)
+    cloud.step("tiktok")
+    session.assert_not_called()
+    cloud.decide("tiktok", "approve", request)
+    data = cloud.get("tiktok")
+    assert cloud.allowed(data, pick)
+    assert not cloud.allowed(data, dict(pick, id=8))
+    assert not cloud.allowed(data, dict(pick, post_url="changed"))
+    cloud.decide("tiktok", "revoke", request)
+    assert not cloud.allowed(cloud.get("tiktok"), pick)
+    cloud.decide("tiktok", "mode", dict(request, mode="auto"))
+    assert cloud.allowed(cloud.get("tiktok"), pick)

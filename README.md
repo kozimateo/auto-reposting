@@ -1,8 +1,8 @@
-<p align="center"><img src="docs/cover.svg" alt="Auto Reposting" width="100%"></p>
+<p align="center"><img src="docs/cloud-modes.svg" alt="Auto Reposting" width="100%"></p>
 
 # Auto Reposting
 
-**Auto Reposting picks the best clips from a clipping campaign and gets them reposted from the creator's own TikTok and Instagram, using each platform's native Repost button.**
+Choose per connected account. **Fully automatic** attempts scheduled reposts without a second approval. **Approval required** waits for a reviewer to approve the original first. Both require campaign approval and clipper consent.
 
 **Reposts only.** No video uploads, new posts or cross-posts. The default is a reminder.
 An experimental browser worker can click the native Repost control for an explicitly selected,
@@ -39,7 +39,7 @@ In a clipping campaign, dozens of clippers post clips of one creator on their ow
 
 It learns as it goes. Every repost is tracked, and the views it gains feed back into the ranking, so the picks get closer each week to what actually works on that creator's accounts.
 
-![Console](docs/console.webp)
+
 
 ---
 
@@ -49,7 +49,7 @@ It learns as it goes. Every repost is tracked, and the views it gains feed back 
 - [How a clip moves through it](#how-a-clip-moves-through-it)
 - [How clips are scored](#how-clips-are-scored)
 - [What holds a clip back](#what-holds-a-clip-back)
-- [Why the last step is one tap](#why-the-last-step-is-one-tap)
+- [Manual reminder mode](#manual-reminder-mode)
 - [Quick start](#quick-start)
 - [Setting it up for a campaign](#setting-it-up-for-a-campaign)
 - [Configuration](#configuration)
@@ -73,14 +73,14 @@ It learns as it goes. Every repost is tracked, and the views it gains feed back 
 | **Ranks every approved clip**   | Scores each clip from 0 to 100 on how well it fits the creator's reposts and how fast it is already growing on the clipper's account. Every score comes with plain-English reasons.                  |
 | **Enforces the campaign rules** | Holds back clips that miss the creator's name or hashtag, use blocked words, run too long, lack the clipper's opt-in, sit on a platform that can't be reposted, or repeat a moment already reposted. |
 | **Schedules the winners**       | Spreads reposts across the day within a daily cap per platform, a minimum gap, and the hours that have worked best.                                                                                  |
-| **Prompts the team**            | When a repost is due, it sends a message to Discord or Telegram: open the clip, tap Repost, tap done. There is also a phone page listing everything due.                                             |
+| **Manual reminders**            | When a repost is due, it sends a message to Discord or Telegram: open the clip, tap Repost, tap done. There is also a phone page listing everything due.                                             |
 | **Closes the loop**             | Marking a clip done records the repost. As the clip's view count updates, the views gained after the repost become training data.                                                                    |
 
 Defaults are set for the Lacy campaign on Reach Clipping (caption must say "Lacy" and carry `#Lacy`). Change the creator, name and hashtag in the console to run it for anyone.
 
 ## How a clip moves through it
 
-![How a clip moves through Auto Reposting](docs/pipeline.svg)
+
 
 Clip states: `new` → `scored` or `held` → `picked` → `reposted` (or `skipped`).
 
@@ -123,7 +123,7 @@ A clip is held, with the reason shown, when:
 - it's on YouTube or X, which can't be reposted to TikTok or Instagram
 - it repeats something already reposted: the same post URL, or a caption that matches 70% or more of a reposted clip's caption (ignoring the creator's name and filler words)
 
-## Why the last step is one tap
+## Manual reminder mode
 
 Neither TikTok nor Instagram offers an API for the Repost button. Their official APIs can upload new videos and read an account's own posts, but they can't repost someone else's post. The default manual flow works as follows.
 
@@ -297,7 +297,7 @@ Links that match a known submission reuse its caption and numbers. For the rest,
 
 ## Project layout
 
-![What connects to what](docs/architecture.svg)
+
 
 ```
 autorepost/
