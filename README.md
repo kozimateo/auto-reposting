@@ -9,7 +9,11 @@ An experimental browser worker can click the native Repost control for an explic
 signed-in account. It is not an official integration. Platform rules may restrict automation.
 Use only with permission from the platform and account owner. Live compatibility is unverified.
 
-### Optional automatic native reposts
+### Website connection and cloud worker
+
+See [cloud deployment](CLOUD.md) for the opt-in hosted version. The browser sign-in is separate from analytics OAuth. No service is provisioned by cloning this repo.
+
+### Optional local automatic native reposts
 
 Stop previous versions first. Start with a clean queue and review campaign approval and consent.
 Use a separate database per creator. Set `NATIVE_WORKER=1` on the web process to suppress

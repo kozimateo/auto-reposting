@@ -1,0 +1,10 @@
+*
+!requirements.txt
+!autorepost/
+!pages/
+!static/
+!run.py
+!native_worker.py
+!cloud_worker.py
+**/__pycache__/
+**/.env*

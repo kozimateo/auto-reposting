@@ -27,12 +27,23 @@
         <h1 id="headline">The best campaign clips, reposted from the creator's accounts.</h1>
         <p class="muted">
           Learns from what the accounts already reposted, ranks every approved clip against it,
-          schedules the winners and sends the team a one-tap prompt. They open the clip, tap Repost,
-          and the result feeds back into the ranking.
+          schedules the winners and tracks confirmed reposts.
         </p>
       </section>
       <div id="notice" class="banner" hidden></div>
 
+      <section class="card" id="cloud-panel" hidden>
+        <h2>Automatic native reposts · experimental</h2>
+        <p>One creator per workspace. Connect opens a private Browserbase session.
+        Sign in on the platform, return here, then enable automatic reposts.
+        Browserbase retains the signed-in session. Only use with permission.
+        Enabling starts autopilot for this campaign. Only newly submitted clips qualify.</p>
+        <div id="cloud-sites" class="grid g2"></div>
+        <p role="status" id="cloud-message"></p>
+        <p class="muted">Paused? Check the original before reconnecting. Unconfirmed actions
+        stay in review. Disconnect stops this account and deletes its cloud browser context.</p>
+      </section>
+      <script src="/static/cloud.js" defer></script>
       <section class="grid g4" id="stats"></section>
 
       <section class="card" id="due-card">

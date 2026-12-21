@@ -543,7 +543,28 @@ def disconnect(platform: str):
     return {"ok": True}
 
 
+def setup_cloud():
+    if os.getenv("CLOUD_REPOST") != "1":
+        return None
+    required = ("BROWSERBASE_PROJECT_ID", "BROWSERBASE_API_KEY", "AUTOREPOST_SECRET_KEY")
+    if len(ADMIN_TOKEN) < 32 or not all(os.getenv(key) for key in required):
+        raise RuntimeError("Missing cloud credentials or strong admin token")
+    if not PUBLIC_BASE.startswith("https://") or "*" in HOSTS:
+        raise RuntimeError("Set the public HTTPS address and exact allowed hosts")
+    if int(os.environ.get("AUTOREPOST_WORKER_SECONDS", "600")) <= 0:
+        raise RuntimeError("Enable the scoring worker")
+    from cloud_worker import install
+
+    os.environ["NATIVE_WORKER"] = "1"
+    return install(app, ENGINE)
+
+
+CLOUD = setup_cloud()
+
+
 def _start_worker() -> None:
+    if CLOUD:
+        threading.Thread(target=CLOUD.loop, daemon=True).start()
     every = int(os.environ.get("AUTOREPOST_WORKER_SECONDS", "600"))
     if every > 0:
         threading.Thread(target=ENGINE.run_forever, args=(every,), daemon=True).start()
