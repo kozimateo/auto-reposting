@@ -49,31 +49,13 @@ Defaults are set for the Lacy campaign on Reach Clipping (caption must say "Lacy
 
 ## How a clip moves through it
 
-```
-clipper posts on their own account
-        │
-        ▼
-submits the link (widget, webhook or CSV) ──► approved by the campaign
-        │
-        ▼
-scored and checked against the rules ──► held back, with the reason
-        │
-        ▼
-picked (by hand, or by autopilot above the threshold)
-        │
-        ▼
-scheduled into the next good slot
-        │
-        ▼
-prompt sent to the team ──► open clip ──► tap Repost in the app ──► tap done
-        │
-        ▼
-views gained after the repost ──► retrains the ranking
-```
+![How a clip moves through Auto Reposting](docs/pipeline.svg)
 
 Clip states: `new` → `scored` or `held` → `picked` → `reposted` (or `skipped`).
 
 ## How clips are scored
+
+![How a clip is scored](docs/scoring.svg)
 
 **Channel fit (55%).** A ridge regression trained on past reposts. The target for each repost is the views it gained after the repost, compared with the median for that platform, so it measures "better or worse than a typical repost" rather than raw size. It looks at:
 
@@ -115,6 +97,8 @@ A clip is held, with the reason shown, when:
 Neither TikTok nor Instagram offers an API for the Repost button. Their official APIs can upload new videos and read an account's own posts, but they can't repost someone else's post. Tools that press Repost by driving a logged-in browser break both platforms' terms and put the creator's account at risk.
 
 So Auto Reposting automates everything around the tap and leaves the tap to a person:
+
+![The one-tap repost](docs/repost-loop.svg)
 
 1. The prompt arrives in Discord or Telegram, or the team checks the phone page.
 2. **Open** goes straight to the clip in the TikTok or Instagram app.
@@ -283,6 +267,8 @@ Links that match a known submission reuse its caption and numbers. For the rest,
 - **Clipper data.** Only what clippers submit: handle, post link, caption.
 
 ## Project layout
+
+![What connects to what](docs/architecture.svg)
 
 ```
 autorepost/
