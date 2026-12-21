@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/cloud-modes.svg" alt="Auto Reposting" width="100%"></p>
+<p align="center"><img src="docs/cover.svg" alt="Auto Reposting" width="100%"></p>
 
 # Auto Reposting
 
@@ -35,11 +35,11 @@ ends the session. If the English web interface lacks Repost, identity checks fai
 result is unclear, the worker stops. Check the original before resolving a review item.
 Never assume a click succeeded. Do not manually repost while the worker is active.
 
-In a clipping campaign, dozens of clippers post clips of one creator on their own accounts. A few of those clips deserve a much bigger audience. Auto Reposting finds them, puts them on a schedule, and prompts the creator's team to repost each one at the right moment. Because it uses the native repost, the original post is what spreads: the views, the comments and the credit stay with the clipper who made it.
+In a clipping campaign, dozens of clippers post clips of one creator on their own accounts. A few of those clips deserve a much bigger audience. Auto Reposting finds them, puts them on a schedule, and follows the selected repost mode. Without a browser worker, the team gets reminders. Because it uses the native repost, the original post is what spreads: the views, the comments and the credit stay with the clipper who made it.
 
 It learns as it goes. Every repost is tracked, and the views it gains feed back into the ranking, so the picks get closer each week to what actually works on that creator's accounts.
 
-
+![Console](docs/console.webp)
 
 ---
 
@@ -80,7 +80,7 @@ Defaults are set for the Lacy campaign on Reach Clipping (caption must say "Lacy
 
 ## How a clip moves through it
 
-
+![How a clip moves through Auto Reposting](docs/pipeline.svg)
 
 Clip states: `new` → `scored` or `held` → `picked` → `reposted` (or `skipped`).
 
@@ -134,7 +134,7 @@ Neither TikTok nor Instagram offers an API for the Repost button. Their official
 3. They tap Repost: on TikTok it's **Share → Repost**, on Instagram it's the **Repost icon** under the Reel.
 4. **Done** records it.
 
-That takes about five seconds per clip, needs no app review, and carries no risk to the account.
+Cloud approval is separate. Once you approve a clip in the dashboard, the worker attempts the native repost at the scheduled time.
 
 ![Phone page and widget](docs/phone-and-widget.webp)
 
@@ -195,7 +195,7 @@ Rules set in the console:
 | Learn from reposts after    | 48 h                        |
 | Autopilot                   | off                         |
 
-The background worker runs every 10 minutes. Each run reads the creator's uploads (if connected), retrains, scores new clips, picks with autopilot, and sends prompts for picks that have come due.
+The default reminder worker runs every 10 minutes. Each run reads the creator's uploads (if connected), retrains, scores new clips, picks with autopilot, and sends prompts for picks that have come due.
 
 ## Adding it to a campaign site
 
@@ -297,7 +297,7 @@ Links that match a known submission reuse its caption and numbers. For the rest,
 
 ## Project layout
 
-
+![What connects to what](docs/architecture.svg)
 
 ```
 autorepost/
