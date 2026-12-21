@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Get reposted by {{creator}}</title>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap"
+    />
+    <link rel="stylesheet" href="/static/autorepost.css" />
+  </head>
+  <body class="widget">
+    <main>
+      <form class="widget-card" id="form" novalidate>
+        <p class="eyebrow dot">Repost program</p>
+        <h2>Get your clip reposted by {{creator}}</h2>
+        <p class="muted">
+          The best approved clips are reposted from {{creator}}'s official TikTok and Instagram. A
+          repost shares your original post, so the views and the credit stay on your account.
+        </p>
+        <label
+          >Your handle<input name="clipper" placeholder="@yourname" maxlength="60" required
+        /></label>
+        <label
+          >Link to your TikTok or Instagram post
+          <input
+            name="post_url"
+            type="url"
+            inputmode="url"
+            placeholder="https://www.tiktok.com/@you/video/..."
+            required
+        /></label>
+        <label>Caption you used<textarea name="caption" maxlength="2200"></textarea></label>
+        <label class="check"
+          ><input type="checkbox" name="consent" value="true" required />
+          <span
+            >I made this clip and I'm happy for {{creator}}'s accounts to repost it. Reposts don't
+            change my campaign payout.</span
+          ></label
+        >
+        <button class="primary wide" type="submit">Submit clip</button>
+        <div id="result" role="status" aria-live="polite" hidden></div>
+      </form>
+    </main>
+    <script>
+      (function () {
+        var q = new URLSearchParams(location.search);
+        var accent = q.get("accent");
+        if (accent && /^[0-9a-fA-F]{6}$/.test(accent))
+          document.documentElement.style.setProperty("--accent", "#" + accent);
+        var form = document.getElementById("form");
+        var out = document.getElementById("result");
+        function size() {
+          parent.postMessage(
+            { autorepost: "height", h: document.documentElement.scrollHeight },
+            "*",
+          );
+        }
+        function show(text, ok) {
+          out.hidden = false;
+          out.className = ok ? "ok" : "err";
+          out.textContent = text;
+          size();
+        }
+        form.addEventListener("submit", function (e) {
+          e.preventDefault();
+          if (!form.consent.checked) return show("Tick the box to allow reposts.", false);
+          var data = new FormData(form);
+          var button = form.querySelector("button");
+          button.disabled = true;
+          fetch("/api/submit", { method: "POST", body: data })
+            .then(function (r) {
+              return r.json().then(function (j) {
+                return { ok: r.ok, body: j };
+              });
+            })
+            .then(function (r) {
+              if (r.ok) {
+                show(r.body.message, true);
+                form.reset();
+              } else show(r.body.detail || "Something went wrong.", false);
+            })
+            .catch(function () {
+              show("Network error. Try again.", false);
+            })
+            .finally(function () {
+              button.disabled = false;
+            });
+        });
+        new ResizeObserver(size).observe(document.body);
+        size();
+      })();
+    </script>
+  </body>
+</html>

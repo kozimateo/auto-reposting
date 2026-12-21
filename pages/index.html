@@ -1,0 +1,823 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Auto Reposting</title>
+    <meta name="theme-color" content="#0b0c0d" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap"
+    />
+    <link rel="stylesheet" href="/static/autorepost.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand"><i></i>Auto Reposting</div>
+      <div class="row">
+        <span id="pill-auto" class="pill">Autopilot</span>
+        <span id="pill-notify" class="pill">Prompts</span>
+        <button class="primary" id="run">Run now</button>
+      </div>
+    </header>
+    <main>
+      <section class="hero">
+        <p class="eyebrow dot">Campaign reposts</p>
+        <h1 id="headline">The best campaign clips, reposted from the creator's accounts.</h1>
+        <p class="muted">
+          Learns from what the accounts already reposted, ranks every approved clip against it,
+          schedules the winners and sends the team a one-tap prompt. They open the clip, tap Repost,
+          and the result feeds back into the ranking.
+        </p>
+      </section>
+      <div id="notice" class="banner" hidden></div>
+
+      <section class="grid g4" id="stats"></section>
+
+      <section class="card" id="due-card">
+        <div class="row between">
+          <div>
+            <h2>Repost now</h2>
+            <p class="muted small">
+              Due picks. The same list is on the phone page the team gets in each prompt.
+            </p>
+          </div>
+          <div class="row">
+            <button class="sm" id="copy-picks">Copy phone link</button>
+            <a class="btn sm" id="open-picks" target="_blank" rel="noopener">Open phone page</a>
+          </div>
+        </div>
+        <ol class="clips" id="due"></ol>
+      </section>
+
+      <section class="grid g2">
+        <div class="card">
+          <div class="row between">
+            <h2>What the reposts say</h2>
+            <span class="pill" id="learned"></span>
+          </div>
+          <div id="insights" class="small"></div>
+        </div>
+        <div class="card">
+          <h2>Repost history</h2>
+          <p class="muted small">
+            Paste the links of clips the accounts already reposted, one per line, or a CSV with
+            <code>post_url, caption, views, views_at_repost, reposted_at</code>. Reposts made
+            through this tool are recorded automatically.
+          </p>
+          <form id="history-form" class="grid">
+            <textarea
+              name="text"
+              placeholder="https://www.tiktok.com/@clipper/video/..."
+            ></textarea>
+            <div class="row">
+              <button class="primary sm" type="submit">Import history</button>
+              <label class="btn sm" style="display: inline-flex"
+                >Upload CSV<input type="file" name="file" accept=".csv,text/csv,text/plain" hidden
+              /></label>
+            </div>
+          </form>
+          <h3 style="margin-top: 22px">Own uploads (optional)</h3>
+          <p class="muted small">
+            Connecting the accounts adds the creator's own uploads as extra history while repost
+            history is short.
+          </p>
+          <div id="accounts" class="row"></div>
+        </div>
+      </section>
+
+      <section>
+        <div class="row between">
+          <div>
+            <h2>Approved clips, ranked</h2>
+            <p class="muted small" id="weights"></p>
+          </div>
+          <div class="row">
+            <select id="filter" style="width: auto" aria-label="Filter clips">
+              <option value="ready">Ready to pick</option>
+              <option value="all">All clips</option>
+              <option value="held">Held back</option>
+              <option value="picked">Picked</option>
+              <option value="reposted">Reposted</option>
+              <option value="skipped">Skipped</option>
+            </select>
+            <label class="btn sm" style="display: inline-flex"
+              >Import submissions CSV<input type="file" id="import" accept=".csv,text/csv" hidden
+            /></label>
+          </div>
+        </div>
+        <ol class="clips" id="clips" style="margin-top: 14px"></ol>
+      </section>
+
+      <section>
+        <h2>Schedule</h2>
+        <div class="table-wrap" style="margin-top: 12px">
+          <table>
+            <thead>
+              <tr>
+                <th>When (UTC)</th>
+                <th>Where</th>
+                <th>Clip</th>
+                <th>Score</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="schedule"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="grid g2">
+        <form class="card" id="settings">
+          <h2>Rules</h2>
+          <div class="form-grid">
+            <label>Creator name<input name="creator" /></label>
+            <label>Caption must mention<input name="required_name" /></label>
+            <label>Required hashtag<input name="required_hashtag" /></label>
+            <label>Score threshold<input name="threshold" type="number" min="0" max="100" /></label>
+            <label
+              >TikTok reposts per day<input name="cap_tiktok" type="number" min="0" max="50"
+            /></label>
+            <label
+              >Instagram reposts per day<input name="cap_instagram" type="number" min="0" max="50"
+            /></label>
+            <label
+              >Minutes between reposts<input name="min_gap_minutes" type="number" min="0"
+            /></label>
+            <label>Max clip length (s)<input name="max_duration_s" type="number" min="5" /></label>
+            <label
+              >Learn from reposts after (h)<input name="learn_after_hours" type="number" min="1"
+            /></label>
+          </div>
+          <label>Blocked words (comma separated)<input name="blocked_words" /></label>
+          <label class="check"
+            ><input type="checkbox" name="autopilot" />
+            <span
+              >Autopilot: pick clips above the threshold and send prompts without asking</span
+            ></label
+          >
+          <button class="primary" type="submit">Save rules</button>
+        </form>
+        <div class="card">
+          <h2>Connect it</h2>
+          <p class="muted small">
+            Widget for the campaign page (clippers submit their link and opt in):
+          </p>
+          <pre id="embed-code"></pre>
+          <p class="muted small">Signed webhook for approved submissions:</p>
+          <pre id="webhook-code"></pre>
+          <div class="row between">
+            <p class="muted small" id="notify-state"></p>
+            <button class="sm" id="test-notify">Send test prompt</button>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script>
+      (function () {
+        var S = null;
+        var $ = function (id) {
+          return document.getElementById(id);
+        };
+        function el(tag, attrs, children) {
+          var n = document.createElement(tag);
+          Object.keys(attrs || {}).forEach(function (k) {
+            if (k === "text") n.textContent = attrs[k];
+            else if (k === "class") n.className = attrs[k];
+            else if (k.indexOf("on") === 0) n.addEventListener(k.slice(2), attrs[k]);
+            else n.setAttribute(k, attrs[k]);
+          });
+          (children || []).forEach(function (c) {
+            if (c) n.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+          });
+          return n;
+        }
+        function api(method, url, body) {
+          var opts = { method: method, headers: {} };
+          if (body instanceof FormData) opts.body = body;
+          else if (body !== undefined) {
+            opts.body = JSON.stringify(body);
+            opts.headers["Content-Type"] = "application/json";
+          }
+          return fetch(url, opts).then(function (r) {
+            return r.json().then(function (j) {
+              if (!r.ok) throw new Error(j.detail || "Request failed");
+              return j;
+            });
+          });
+        }
+        function notice(text) {
+          var n = $("notice");
+          n.textContent = text;
+          n.hidden = false;
+          clearTimeout(notice.t);
+          notice.t = setTimeout(function () {
+            n.hidden = true;
+          }, 6000);
+        }
+        function act(p) {
+          return p.then(load).catch(function (e) {
+            notice(e.message);
+          });
+        }
+        function safeUrl(u) {
+          return /^https:\/\//.test(u || "") ? u : "#";
+        }
+        function where(p) {
+          return p === "tiktok"
+            ? "TikTok"
+            : p === "instagram"
+              ? "Instagram"
+              : p === "youtube"
+                ? "YouTube"
+                : "X";
+        }
+        function fmt(n) {
+          return Number(n || 0).toLocaleString("en-US");
+        }
+        function when(ts) {
+          var d = new Date(ts * 1000);
+          return d.toISOString().slice(5, 16).replace("T", " ");
+        }
+
+        function render() {
+          var st = S.settings;
+          $("headline").textContent =
+            "The best campaign clips, reposted from " + st.creator + "'s accounts.";
+          $("pill-auto").textContent = st.autopilot ? "Autopilot on" : "Autopilot off";
+          $("pill-auto").className = "pill" + (st.autopilot ? " on" : "");
+          $("pill-notify").textContent = S.notify.length
+            ? "Prompts: " + S.notify.join(" + ")
+            : "Prompts off";
+          $("pill-notify").className = "pill" + (S.notify.length ? " on" : "");
+          $("open-picks").href = S.picks_url;
+
+          var approved = S.clips.filter(function (c) {
+            return c.approved;
+          });
+          var ready = S.clips.filter(function (c) {
+            return c.state === "scored";
+          });
+          var due = S.picks.filter(function (p) {
+            return (
+              (p.status === "scheduled" || p.status === "notified") && p.due_at * 1000 <= Date.now()
+            );
+          });
+          var stats = [
+            ["Approved clips", fmt(approved.length), "submitted and approved"],
+            ["Ready to pick", fmt(ready.length), "passed every rule"],
+            ["Repost now", fmt(due.length), "waiting on the team"],
+            [
+              "Reposts learned",
+              fmt(S.history.learned_from.reposts),
+              fmt(S.history.reposts) + " in history",
+            ],
+          ];
+          $("stats").replaceChildren.apply(
+            $("stats"),
+            stats.map(function (s) {
+              return el("div", { class: "card stat" }, [
+                el("p", { class: "eyebrow", text: s[0] }),
+                el("p", { class: "value", text: s[1] }),
+                el("p", { class: "muted small", text: s[2] }),
+              ]);
+            }),
+          );
+
+          var dueList = due.map(function (p) {
+            return el("li", { class: "clip picked" }, [
+              el("div", { class: "score top", text: Math.round(p.score) }),
+              el("div", {}, [
+                el("div", { class: "meta" }, [
+                  el("strong", { text: "@" + p.clipper }),
+                  el("span", { class: "pill", text: where(p.platform) }),
+                  el("span", {
+                    class: "pill",
+                    text: p.status === "notified" ? "prompt sent" : "due",
+                  }),
+                ]),
+                el("p", { class: "caption", text: p.caption }),
+              ]),
+              el("div", { class: "actions" }, [
+                el("a", {
+                  class: "btn primary sm",
+                  href: safeUrl(p.post_url),
+                  target: "_blank",
+                  rel: "noopener",
+                  text: "Open clip",
+                }),
+                el("button", {
+                  class: "sm",
+                  text: "Mark reposted",
+                  onclick: function () {
+                    act(api("POST", "/api/picks/" + p.id + "/done"));
+                  },
+                }),
+                el("button", {
+                  class: "sm ghost",
+                  text: "Remove",
+                  onclick: function () {
+                    act(api("DELETE", "/api/picks/" + p.id));
+                  },
+                }),
+              ]),
+            ]);
+          });
+          $("due").replaceChildren.apply(
+            $("due"),
+            dueList.length
+              ? dueList
+              : [
+                  el("li", {
+                    class: "empty",
+                    text: "Nothing due. Picked clips appear here at their scheduled time.",
+                  }),
+                ],
+          );
+
+          renderInsights();
+          renderAccounts();
+          renderClips();
+          renderSchedule();
+          renderSettings();
+          renderConnect();
+        }
+
+        function renderInsights() {
+          var h = S.history;
+          $("learned").textContent = h.ready
+            ? "Learning from " +
+              h.learned_from.reposts +
+              " reposts" +
+              (h.learned_from.own ? " + " + h.learned_from.own + " uploads" : "")
+            : "Needs 8+ settled reposts";
+          $("learned").className = "pill" + (h.ready ? " on" : "");
+          var box = $("insights");
+          var parts = [];
+          if (!h.ready) {
+            parts.push(
+              el("p", {
+                class: "muted",
+                text: "Until there is enough history, clips are ranked on momentum alone: views per hour and engagement on the clipper's own post. Import past reposts to start learning sooner.",
+              }),
+            );
+          }
+          if (h.top_words.length || h.weak_words.length) {
+            parts.push(el("p", { class: "eyebrow", text: "Words in captions" }));
+            parts.push(
+              el(
+                "div",
+                { class: "words" },
+                h.top_words
+                  .map(function (w) {
+                    return el("span", { class: "word up", text: w });
+                  })
+                  .concat(
+                    h.weak_words.map(function (w) {
+                      return el("span", { class: "word down", text: w });
+                    }),
+                  ),
+              ),
+            );
+          }
+          ["tiktok", "instagram"].forEach(function (p) {
+            var best = h.best_hours_utc[p] || [];
+            var bar = el("div", {
+              class: "hours",
+              "aria-label": where(p) + " best hours UTC: " + best.join(", "),
+            });
+            for (var i = 0; i < 24; i++)
+              bar.appendChild(
+                el("span", { class: best.indexOf(i) >= 0 ? "best" : "", title: i + ":00 UTC" }),
+              );
+            parts.push(
+              el("div", { style: "margin-top:14px" }, [
+                el("p", {
+                  class: "eyebrow",
+                  text: where(p) + " best hours (UTC): " + best.join(", "),
+                }),
+                bar,
+              ]),
+            );
+          });
+          if (h.top_posts.length) {
+            parts.push(
+              el("p", {
+                class: "eyebrow",
+                style: "margin-top:14px",
+                text: h.reposts ? "Top reposts by views gained" : "Top uploads",
+              }),
+            );
+            parts.push(
+              el(
+                "ol",
+                { class: "reasons" },
+                h.top_posts.map(function (t) {
+                  return el("li", {}, [
+                    fmt(t.views) + " · ",
+                    el("a", {
+                      href: safeUrl(t.permalink),
+                      target: "_blank",
+                      rel: "noopener",
+                      text: (t.caption || t.permalink || "").slice(0, 70),
+                    }),
+                  ]);
+                }),
+              ),
+            );
+          }
+          box.replaceChildren.apply(box, parts);
+        }
+
+        function renderAccounts() {
+          var box = $("accounts");
+          box.replaceChildren.apply(
+            box,
+            ["tiktok", "instagram"].map(function (p) {
+              var c = S.connections[p];
+              if (c.connected) {
+                return el("span", { class: "row" }, [
+                  el("span", {
+                    class: "pill on",
+                    text: where(p) + (c.account ? " · " + c.account : ""),
+                  }),
+                  el("button", {
+                    class: "sm ghost",
+                    text: "Disconnect",
+                    onclick: function () {
+                      act(api("POST", "/api/disconnect/" + p));
+                    },
+                  }),
+                ]);
+              }
+              return el("a", {
+                class: "btn sm",
+                href: "/connect/" + p,
+                text: "Connect " + where(p),
+              });
+            }),
+          );
+        }
+
+        function renderClips() {
+          var f = $("filter").value;
+          var list = S.clips.filter(function (c) {
+            if (f === "all") return true;
+            if (f === "ready") return c.state === "scored";
+            return c.state === f;
+          });
+          $("weights").textContent = S.history.ready
+            ? "Score = 55% channel fit (from past reposts) + 45% momentum."
+            : "Score = momentum (views per hour and engagement vs other approved clips) until repost history is ready.";
+          var top = S.settings.threshold;
+          var items = list.map(function (c) {
+            var d = c.score_detail || { reasons: [], problems: [] };
+            var cls =
+              c.state === "held" ? "low" : c.score >= top ? "top" : c.score < top - 25 ? "low" : "";
+            var actions = [
+              el("a", {
+                class: "btn sm",
+                href: safeUrl(c.post_url),
+                target: "_blank",
+                rel: "noopener",
+                text: "Open post",
+              }),
+            ];
+            if (c.state === "scored")
+              actions.unshift(
+                el("button", {
+                  class: "primary sm",
+                  text: "Pick for repost",
+                  onclick: function () {
+                    act(api("POST", "/api/clips/" + c.id + "/pick", {}));
+                  },
+                }),
+              );
+            if (["new", "scored", "held"].indexOf(c.state) >= 0) {
+              actions.push(
+                el("button", {
+                  class: "sm",
+                  text: c.approved ? "Unapprove" : "Approve",
+                  onclick: function () {
+                    act(api("POST", "/api/clips/" + c.id + "/approve", { value: !c.approved }));
+                  },
+                }),
+              );
+              actions.push(
+                el("button", {
+                  class: "sm ghost",
+                  text: "Skip",
+                  onclick: function () {
+                    act(api("POST", "/api/clips/" + c.id + "/skip"));
+                  },
+                }),
+              );
+            }
+            if (c.state === "picked")
+              actions.push(
+                el("button", {
+                  class: "sm",
+                  text: "Mark reposted",
+                  onclick: function () {
+                    act(api("POST", "/api/clips/" + c.id + "/reposted"));
+                  },
+                }),
+              );
+            if (c.state === "skipped")
+              actions.push(
+                el("button", {
+                  class: "sm",
+                  text: "Restore",
+                  onclick: function () {
+                    act(api("POST", "/api/clips/" + c.id + "/restore"));
+                  },
+                }),
+              );
+            var bars = [
+              el("span", {}, [
+                "Momentum ",
+                el("b", { text: d.momentum == null ? "-" : Math.round(d.momentum) }),
+              ]),
+            ];
+            if (d.channel_fit != null)
+              bars.unshift(
+                el("span", {}, ["Channel fit ", el("b", { text: Math.round(d.channel_fit) })]),
+              );
+            bars.push(el("span", { text: fmt(c.views) + " views · " + fmt(c.likes) + " likes" }));
+            if (c.state === "reposted" && c.views_at_repost != null)
+              bars.push(
+                el("span", {
+                  text: "+" + fmt(Math.max(0, c.views - c.views_at_repost)) + " since repost",
+                }),
+              );
+            return el("li", { class: "clip" + (c.state === "picked" ? " picked" : "") }, [
+              el("div", {
+                class: "score " + cls,
+                text: c.score == null ? "-" : Math.round(c.score),
+              }),
+              el("div", {}, [
+                el("div", { class: "meta" }, [
+                  el("strong", { text: "@" + c.clipper }),
+                  el("span", { class: "pill", text: where(c.platform) }),
+                  el("span", {
+                    class: "pill " + (c.approved ? "tag-ok" : "tag-warn"),
+                    text: c.approved ? "approved" : "awaiting approval",
+                  }),
+                  el("span", { class: "pill", text: c.state }),
+                ]),
+                el("p", { class: "caption", text: c.caption || "(no caption)" }),
+                el("div", { class: "bars" }, bars),
+                el(
+                  "ul",
+                  { class: "reasons" },
+                  (d.reasons || [])
+                    .map(function (r) {
+                      return el("li", {
+                        class: /hurts|underperforms|Slower|too short/.test(r) ? "minus" : "",
+                        text: r,
+                      });
+                    })
+                    .concat(
+                      (d.problems || []).map(function (r) {
+                        return el("li", { class: "problem", text: r });
+                      }),
+                    ),
+                ),
+              ]),
+              el("div", { class: "actions" }, actions),
+            ]);
+          });
+          $("clips").replaceChildren.apply(
+            $("clips"),
+            items.length ? items : [el("li", { class: "empty", text: "No clips here." })],
+          );
+        }
+
+        function renderSchedule() {
+          var rows = S.picks.map(function (p) {
+            var pending = p.status === "scheduled" || p.status === "notified";
+            return el("tr", {}, [
+              el("td", { class: "mono", text: when(p.due_at) }),
+              el("td", { text: where(p.platform) }),
+              el("td", {}, [
+                el("a", {
+                  href: safeUrl(p.post_url),
+                  target: "_blank",
+                  rel: "noopener",
+                  text: "@" + p.clipper,
+                }),
+                " " + (p.caption || "").slice(0, 60),
+              ]),
+              el("td", { class: "mono", text: Math.round(p.score) }),
+              el("td", {
+                text:
+                  {
+                    scheduled: "scheduled",
+                    notified: "prompt sent",
+                    done: "reposted",
+                    skipped: "skipped",
+                  }[p.status] || p.status,
+              }),
+              el(
+                "td",
+                {},
+                pending
+                  ? [
+                      el("button", {
+                        class: "sm ghost",
+                        text: "Remove",
+                        onclick: function () {
+                          act(api("DELETE", "/api/picks/" + p.id));
+                        },
+                      }),
+                    ]
+                  : [],
+              ),
+            ]);
+          });
+          $("schedule").replaceChildren.apply(
+            $("schedule"),
+            rows.length
+              ? rows
+              : [
+                  el("tr", {}, [
+                    el("td", { colspan: "6", class: "muted", text: "Nothing scheduled yet." }),
+                  ]),
+                ],
+          );
+        }
+
+        function renderSettings() {
+          var f = $("settings");
+          if (f.dataset.dirty) return;
+          var st = S.settings;
+          [
+            "creator",
+            "required_name",
+            "required_hashtag",
+            "threshold",
+            "min_gap_minutes",
+            "max_duration_s",
+            "learn_after_hours",
+          ].forEach(function (k) {
+            f[k].value = st[k];
+          });
+          f.cap_tiktok.value = st.daily_cap.tiktok;
+          f.cap_instagram.value = st.daily_cap.instagram;
+          f.blocked_words.value = st.blocked_words.join(", ");
+          f.autopilot.checked = !!st.autopilot;
+        }
+
+        function renderConnect() {
+          var base = S.public_base;
+          $("embed-code").textContent =
+            '<div id="auto-reposting"></div>\n<script src="' +
+            base +
+            '/embed.js" data-accent="158AF3" async><\/script>';
+          $("webhook-code").textContent =
+            "POST " +
+            base +
+            '/api/submissions\nX-Autorepost-Timestamp: <unix seconds>\nX-Autorepost-Signature: sha256=<hex HMAC of "<timestamp>.<body>">\n\n' +
+            '{"clipper":"name","post_url":"https://www.tiktok.com/@name/video/123",\n "caption":"...","views":120000,"likes":9000,"approved":true,"consent":true}' +
+            (S.webhook_ready ? "" : "\n\n# Set WEBHOOK_SECRET to enable.");
+          $("notify-state").textContent = S.notify.length
+            ? "Prompts go to " + S.notify.join(" and ") + "."
+            : "No prompt channel yet. Set DISCORD_WEBHOOK_URL or TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.";
+          $("test-notify").disabled = !S.notify.length;
+        }
+
+        function load() {
+          return api("GET", "/api/state").then(function (s) {
+            S = s;
+            render();
+          });
+        }
+
+        $("filter").addEventListener("change", renderClips);
+        $("run").addEventListener("click", function () {
+          var b = this;
+          b.disabled = true;
+          api("POST", "/api/tick")
+            .then(function (r) {
+              notice(
+                "Scored " +
+                  r.scored +
+                  " clips, picked " +
+                  r.picked.length +
+                  ", sent " +
+                  r.notified.length +
+                  " prompts.",
+              );
+              return load();
+            })
+            .catch(function (e) {
+              notice(e.message);
+            })
+            .finally(function () {
+              b.disabled = false;
+            });
+        });
+        $("copy-picks").addEventListener("click", function () {
+          var url = S.picks_url;
+          (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(
+            function () {
+              notice(
+                "Phone link copied. Anyone with it can mark reposts, so share it only with the account team.",
+              );
+            },
+            function () {
+              notice(url);
+            },
+          );
+        });
+        $("test-notify").addEventListener("click", function () {
+          api("POST", "/api/test-notify").then(
+            function (r) {
+              notice("Sent to " + r.sent.join(" and ") + ".");
+            },
+            function (e) {
+              notice(e.message);
+            },
+          );
+        });
+        $("import").addEventListener("change", function () {
+          var fd = new FormData();
+          fd.append("file", this.files[0]);
+          this.value = "";
+          api("POST", "/api/import", fd).then(
+            function (r) {
+              notice("Imported " + r.imported + " submissions.");
+              return load();
+            },
+            function (e) {
+              notice(e.message);
+            },
+          );
+        });
+        var hf = $("history-form");
+        hf.file.addEventListener("change", function () {
+          hf.requestSubmit();
+        });
+        hf.addEventListener("submit", function (e) {
+          e.preventDefault();
+          var fd = new FormData(hf);
+          api("POST", "/api/import-reposts", fd).then(
+            function (r) {
+              hf.reset();
+              notice("Imported " + r.imported + " past reposts.");
+              return load();
+            },
+            function (e) {
+              notice(e.message);
+            },
+          );
+        });
+        var sf = $("settings");
+        sf.addEventListener("input", function () {
+          sf.dataset.dirty = "1";
+        });
+        sf.addEventListener("submit", function (e) {
+          e.preventDefault();
+          var body = {
+            creator: sf.creator.value.trim(),
+            required_name: sf.required_name.value.trim(),
+            required_hashtag: sf.required_hashtag.value.trim(),
+            threshold: +sf.threshold.value,
+            min_gap_minutes: +sf.min_gap_minutes.value,
+            max_duration_s: +sf.max_duration_s.value,
+            learn_after_hours: +sf.learn_after_hours.value,
+            daily_cap: { tiktok: +sf.cap_tiktok.value, instagram: +sf.cap_instagram.value },
+            blocked_words: sf.blocked_words.value
+              .split(",")
+              .map(function (w) {
+                return w.trim();
+              })
+              .filter(Boolean),
+            autopilot: sf.autopilot.checked,
+          };
+          api("POST", "/api/settings", body).then(
+            function () {
+              delete sf.dataset.dirty;
+              notice("Rules saved.");
+              return load();
+            },
+            function (e) {
+              notice(e.message);
+            },
+          );
+        });
+        var q = new URLSearchParams(location.search);
+        if (q.get("connected")) notice(where(q.get("connected")) + " connected.");
+        if (q.get("connect") === "failed") notice("Connecting failed or was cancelled.");
+        load().catch(function (e) {
+          notice(e.message);
+        });
+        setInterval(function () {
+          if (!document.hidden) load().catch(function () {});
+        }, 30000);
+      })();
+    </script>
+  </body>
+</html>
