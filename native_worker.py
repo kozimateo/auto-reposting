@@ -100,13 +100,14 @@ def process(engine, page, platform, handle, pick):
     def claim():
         if not eligible():
             return False
-        return engine.db.execute(
+        cursor = engine.db.execute(
             "update picks set status='review', updated_at=? where id=? and platform=? "
             "and status='scheduled' and due_at<=? and exists (select 1 from clips c "
             "where c.id=picks.clip_id and c.platform=picks.platform and c.approved=1 "
             "and c.consent=1 and c.state='picked' and c.post_url=?)",
             (time.time(), pick["id"], platform, time.time(), pick["post_url"]),
-        ).rowcount == 1
+        )
+        return cursor.rowcount == 1
 
     if repost(page, platform, handle, target, claim):
         engine.complete_pick(pick["id"])
